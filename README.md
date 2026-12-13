@@ -1,7 +1,9 @@
 # Transaction Log
 
-A performance-focused Rust transaction log for event-sourced CQRS systems, building
-toward durable ordered streams, historical reads and fixed-membership replication.
+A performance-focused Rust transaction log for event-sourced CQRS systems. It stores
+generic opaque records for many applications, with a planned cloud service interface
+for applications on private networks. The design builds toward durable ordered
+streams, historical reads and fixed-membership replication.
 
 **Implemented:** binary record I/O, indexed file appends, storage metadata and
 per-stream recovery. **Current executable:** a configuration-validation scaffold
@@ -23,6 +25,11 @@ The executable does not yet create storage or start a server. The
 [service overview](services/transaction-log/README.md) describes its current behavior
 and [configuration inputs](services/transaction-log/src/configuration/README.md).
 
+Dev and test builds disable incremental compilation because some restricted
+environments block hard links in Rust's incremental cache. This can slow rebuilds
+after edits. Where hard links work, set `CARGO_INCREMENTAL=1` for a local build
+to enable incremental compilation.
+
 ## Implementation progress
 
 | Area | Implemented | Planned |
@@ -31,7 +38,7 @@ and [configuration inputs](services/transaction-log/src/configuration/README.md)
 | Storage and streams | Paths, fresh pairs, indexed ordered appends, flush/sync/finalization, metadata persistence and per-stream recovery with checkpoint advancement. | Startup-wide orchestration, live rotation and durability scheduling. |
 | Configuration | CLI/environment loading, typed fixed-topology values and stored configuration APIs. | UUID establishment and comparison with persisted settings at startup. |
 | Clustering and messages | Configuration models and module scaffolding; reusable message framing is available separately. | Version/identity exchanges, replication, coordination and application schemas. |
-| Serving | Location and range models. | Client lifecycle, ingestion admission/queues/routing, historical queries, subscriptions and status endpoints. |
+| Serving | Location and range models. | Client lifecycle, writer stream locks, ingestion admission/queues/routing, historical queries, subscriptions and periodic writer checkpoint status. |
 | Measurement | Independent and combined record benchmarks, saved artifacts, reporting and explicit-budget comparisons. | Disk/recovery/replication benchmarks, dedicated performance workers and CI artifact hosting. |
 
 The [stream initializer](services/transaction-log/src/streams/stream_initializer/README.md)
@@ -52,11 +59,16 @@ planned lifecycle requirements and open questions.
 
 ## Design priorities
 
-Record ownership stays explicit, validity is established at decoding boundaries,
-and synchronous appends build reusable batches. Applications choose when bytes are
-sent, flushed and synchronized. Constructor-selected writer types keep serialization
-and existing-record copying distinct. The module specifications explain the
-engineering choices and their constraints in expandable notes.
+Record payloads are opaque to the log. Record ownership stays explicit, validity is
+established at decoding boundaries, and synchronous appends build reusable batches.
+The planned service reports advancing checkpoints once per second for streams locked
+by each connected writer; it does not acknowledge individual writes. On a service
+error, the process crashes and attempts best-possible recovery. A restarted writer
+reloads its state from the transaction log, resynchronizing to all data saved there;
+only the very small tail not saved before the crash may be lost. Applications choose
+when bytes are sent, flushed and synchronized. Constructor-selected writer types
+keep serialization and existing-record copying distinct. The module specifications
+explain the engineering choices and their constraints in expandable notes.
 
 ## Benchmarks
 

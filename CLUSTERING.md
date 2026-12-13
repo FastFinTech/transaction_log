@@ -82,8 +82,11 @@ unassigned so settings can be corrected. The executable currently performs only 
 read-only cluster check; establishment and delayed publication remain planned.
 Do not admit command handlers until all three fixed members are connected and
 their durable histories reconciled. Open sockets alone are insufficient readiness.
-Recovery must preserve acknowledged data even if the master lacks records retained
-by replicas; a restart cannot simply declare the master's log authoritative.
+Recovery must preserve saved data even if the master lacks records retained by
+replicas; a restart cannot simply declare the master's log authoritative. The
+transaction log is the writer application's source of truth. After a service crash,
+the writer restarts and reloads from the transaction log, resynchronizing to all data
+saved there. Only the small tail not saved before the crash may be lost.
 
 Once serving, membership is frozen. Losing either replica ends the cluster session:
 the master stops command admission, invalidates handler connections and exits.
@@ -99,10 +102,14 @@ continuous availability and avoids potentially terabyte-scale catch-up during
 normal operation. Failure detection, timeouts, coordination, shutdown sequencing
 and readiness publication remain unspecified. No runtime enforcement exists yet.
 
-An interrupted command has an unknown outcome, not proof of failure: committed
-data may outlive a lost acknowledgement. Stable command identities, outcome
-resolution and duplicate prevention must make handler recovery safe. Restarting
-processes alone does not supply those guarantees.
+The service does not acknowledge individual writes. Its planned writer protocol
+reports advancing checkpoints once per second for each stream the connected writer
+has locked for write access. On a transaction-log error, the process crashes and
+attempts best-possible recovery; the writer disconnects, restarts and reloads from
+the log. This means there is no per-command acknowledgement outcome to resolve, but
+the exact checkpoint durability boundary and handling of the unsaved tail still
+need an explicit contract. Restarting processes alone does not supply those
+guarantees.
 
 Reliable operation for months and 99.99% availability are targets, not established
 results. Full-session recovery duration and interruption frequency must be measured;
@@ -140,10 +147,12 @@ and [volume access modes](https://kubernetes.io/docs/concepts/storage/persistent
 
 ## Open durability and read contracts
 
-- Write acknowledgement: receipt, append, flush and durable synchronization differ.
+- Whether a reported checkpoint guarantees flush, durable synchronization, or another
+  persistence boundary.
+- Exact recovery behavior and the maximum unsaved tail that can be lost on a crash.
 - Startup recovery, commitment evidence and reconciliation of divergent histories.
 - Failure detection and whether lag/persistence errors end a session.
-- In-flight outcomes, replay, duplicate prevention and handler recovery.
+- Writer reload/resynchronization protocol and duplicate prevention during replay.
 - Read freshness and admission during startup or after session loss.
 - Safe replacement of failed storage without discarding acknowledged data.
 

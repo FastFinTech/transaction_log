@@ -12,6 +12,10 @@ resolver = "3"
 version = "0.1.0"
 edition = "2024"
 
+[profile.dev]
+# Restricted build environments can deny hard links between incremental sessions.
+incremental = false
+
 [workspace.dependencies]
 anyhow = "1"
 bytes = "1"

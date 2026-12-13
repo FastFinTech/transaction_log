@@ -209,9 +209,11 @@ Loading metadata alone does not make the stream ready.
 
 ### Historical reads and live delivery
 
-Historical queries, live subscriptions and queryable-progress reporting are
-planned. The writer already exposes flushed and durable progress; choosing which
-boundary is available to readers belongs to the serving owner.
+Historical queries, live subscriptions and progress reporting are planned. The
+writer already exposes flushed and durable progress. The future writer protocol
+reports advancing checkpoints once per second for every stream that connected writer
+has locked for write access; it does not acknowledge individual writes. The serving
+owner must define which persistence boundary the reported checkpoint represents.
 
 <details>
 <summary>Design and maintenance notes</summary>
@@ -231,9 +233,11 @@ or inconsistent. Raw index length is not a publication marker: a concurrent read
 can encounter a partially written final eight-byte entry.
 
 Each request fixes its end before copying instead of chasing a growing EOF. The
-planned per-stream status endpoint reports the **last queryable sequence number**,
-which may lag received or appended data. Absence is explicit when no queryable
-prefix exists; a recovering stream cannot advertise an unready checkpoint.
+planned writer status report includes advancing checkpoints for all streams locked
+by that writer. These checkpoints may lag received or appended data. Separately, any
+future read status must report only the **last queryable sequence number**. Absence
+is explicit when no queryable prefix exists; a recovering stream cannot advertise an
+unready checkpoint.
 
 That status is a snapshot of one replica. Every request still checks its range
 against that replica's ready prefix; an earlier status response proves neither
