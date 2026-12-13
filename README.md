@@ -59,16 +59,17 @@ planned lifecycle requirements and open questions.
 
 ## Design priorities
 
-Record payloads are opaque to the log. Record ownership stays explicit, validity is
-established at decoding boundaries, and synchronous appends build reusable batches.
-The planned service reports advancing checkpoints once per second for streams locked
-by each connected writer; it does not acknowledge individual writes. On a service
-error, the process crashes and attempts best-possible recovery. A restarted writer
-reloads its state from the transaction log, resynchronizing to all data saved there;
-only the very small tail not saved before the crash may be lost. Applications choose
-when bytes are sent, flushed and synchronized. Constructor-selected writer types
-keep serialization and existing-record copying distinct. The module specifications
-explain the engineering choices and their constraints in expandable notes.
+Record payloads are opaque to the log. Record ownership stays explicit, validity
+is established at decoding boundaries, and synchronous appends build reusable
+batches. The planned service reports advancing checkpoints once per second for
+streams locked by each connected writer; it does not acknowledge individual
+writes. On a service error, the process crashes and attempts best-possible
+recovery. A restarted writer reloads its state from the transaction log,
+resynchronizing to all data saved there; only the very small tail not saved
+before the crash may be lost. Applications choose when bytes are sent, flushed
+and synchronized. Constructor-selected writer types keep serialization and
+existing-record copying distinct. The module specifications explain the
+engineering choices and their constraints in expandable notes.
 
 ## Benchmarks
 
@@ -121,10 +122,10 @@ record is 2,064 bytes. That is **206.4 GB of encoded traffic per sample**, gener
 progressively rather than allocated as a single fixture.
 
 The configuration uses 8,192-record sender batches, a separate one-million-record
-warmup, no retained-record window, `TCP_NODELAY`, default OS socket buffers and no
-CPU affinity. Eight sender threads and eight receiver threads share one machine.
-Writer input is synthetic; it is not a measurement of a particular application
-serializer.
+warmup, no retained-record window, `TCP_NODELAY`, default OS socket buffers and
+no CPU affinity. Eight sender threads and eight receiver threads share one
+machine. Writer input is synthetic; it is not a measurement of a particular
+application serializer.
 
 Machine and build context:
 
@@ -202,9 +203,9 @@ clean test files on normal completion or unwinding while retaining empty stream
 bases for reuse. Platform-specific filesystem tests cover Windows and Unix rules.
 
 [Editor recommendations](.vscode/extensions.json) include rust-analyzer, CodeLLDB
-and Dependi. The **Debug Transaction Log** launch configuration builds and runs the
-scaffold under the debugger; external-code stepping filters in
-[settings](.vscode/settings.json) are best-effort. Repository-wide contribution and
-agent guidance is maintained in [AGENTS.md](AGENTS.md).
+and Dependi. The **Debug Transaction Log** launch configuration builds and runs
+the scaffold under the debugger; external-code stepping filters in
+[settings](.vscode/settings.json) are best-effort. Repository-wide contribution
+and agent guidance is maintained in [AGENTS.md](AGENTS.md).
 
 </details>

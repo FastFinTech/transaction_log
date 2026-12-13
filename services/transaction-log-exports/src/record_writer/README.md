@@ -258,8 +258,8 @@ fn finalize(builder: RecordBuilder<'_>, id: RecordId) {
 ```
 
 Its exclusive buffer borrow prevents concurrent construction or external byte
-views. The cached `NonNull<u8>` makes the builder neither `Send` nor `Sync`; it is
-consumed on the producer's thread before async output or another reservation.
+views. The cached `NonNull<u8>` makes the builder neither `Send` nor `Sync`; it
+is consumed on the producer's thread before async output or another reservation.
 
 </details>
 

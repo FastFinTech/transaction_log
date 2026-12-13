@@ -150,11 +150,11 @@ in the log. Explicit seeks remove any dependence on reader read-ahead or lower
 validators' final cursor positions.
 
 Fullness comes from the returned record's assigned position within its file,
-using `LogFileId::record_count_through`; it does not use the global sequence as an
-index length. A full file needs no append cursors, so its handles and findings are
-dropped. The partial variant stores both Tokio `File` handles directly. One result
-is processed at a time, so avoiding boxing is preferable to reducing the enum's
-size solely for its complete variant.
+using `LogFileId::record_count_through`; it does not use the global sequence as
+an index length. A full file needs no append cursors, so its handles and
+findings are dropped. The partial variant stores both Tokio `File` handles
+directly. One result is processed at a time, so avoiding boxing is preferable to
+reducing the enum's size solely for its complete variant.
 
 </details>
 

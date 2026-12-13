@@ -3,8 +3,10 @@
 This document records the agreed initial deployment and recovery design.
 [Validated configuration](services/transaction-log/src/clustering/configuration/README.md)
 and [raw inputs](services/transaction-log/src/configuration/README.md)
-are implemented, including startup loading and static validation. Startup prints the version and exits without accessing storage. Setup, networking, cluster enrollment,
-replication, command-handler connections and the lifecycle below remain planned.
+are implemented, including startup loading and static validation. Startup prints
+the version and exits without accessing storage. Setup, networking, cluster
+enrollment, replication, command-handler connections and the lifecycle below
+remain planned.
 The [main README](README.md) tracks overall progress.
 
 ## Permanent mode and fixed membership
@@ -17,15 +19,17 @@ publication are implemented in the [storage module](services/transaction-log/src
 Storage writes replace existing metadata; the clustering lifecycle caller owns
 write-once establishment and preservation of permanent identity. That enforcement
 is not yet wired into startup.
-Cluster enrollment and complete cross-platform durable publication remain to be specified.
-The same permanence applies to `--cluster-mode`; future startup must reject disagreement with stored configuration.
+Cluster enrollment and complete cross-platform durable publication remain to be
+specified. The same permanence applies to `--cluster-mode`; future startup must
+reject disagreement with stored configuration.
 
 Each cluster has exactly one permanent master and two permanent replicas:
 `master`, `replica-1`, `replica-2`. There is no replica count setting, arbitrary
 member list, live enrollment, election, promotion or automatic master failover.
 The local node name (`--cluster-my-node-name`) is permanent for initialized storage.
 Restarting or editing configuration must not change it; startup must reject a
-configured slot that differs from persisted local configuration. This startup check remains planned.
+configured slot that differs from persisted local configuration. This startup
+check remains planned.
 If the master fails, commands remain unavailable until the same logical master
 recovers. Deployment may replace its process while preserving storage and identity.
 
@@ -74,19 +78,21 @@ publication and pod startup ordering belong to deployment design.
 
 ## Coordinated operating sessions
 
-During startup, accept clustering connections and perform recovery/resynchronization.
-For fresh storage, first validate inputs and inspect the root without modifying it.
-Only after all members establish the cluster and agree may startup publish permanent
-local configuration. Failed first connection/settings attempts must leave fresh storage
-unassigned so settings can be corrected. The executable currently performs only the
-read-only cluster check; establishment and delayed publication remain planned.
+During startup, accept clustering connections and perform
+recovery/resynchronization. For fresh storage, first validate inputs and inspect
+the root without modifying it. Only after all members establish the cluster and
+agree may startup publish permanent local configuration. Failed first
+connection/settings attempts must leave fresh storage unassigned so settings can
+be corrected. The executable currently performs only the read-only cluster
+check; establishment and delayed publication remain planned.
 Do not admit command handlers until all three fixed members are connected and
 their durable histories reconciled. Open sockets alone are insufficient readiness.
 Recovery must preserve saved data even if the master lacks records retained by
 replicas; a restart cannot simply declare the master's log authoritative. The
-transaction log is the writer application's source of truth. After a service crash,
-the writer restarts and reloads from the transaction log, resynchronizing to all data
-saved there. Only the small tail not saved before the crash may be lost.
+transaction log is the writer application's source of truth. After a service
+crash, the writer restarts and reloads from the transaction log, resynchronizing
+to all data saved there. Only the small tail not saved before the crash may
+be lost.
 
 Once serving, membership is frozen. Losing either replica ends the cluster session:
 the master stops command admission, invalidates handler connections and exits.
@@ -106,10 +112,10 @@ The service does not acknowledge individual writes. Its planned writer protocol
 reports advancing checkpoints once per second for each stream the connected writer
 has locked for write access. On a transaction-log error, the process crashes and
 attempts best-possible recovery; the writer disconnects, restarts and reloads from
-the log. This means there is no per-command acknowledgement outcome to resolve, but
-the exact checkpoint durability boundary and handling of the unsaved tail still
-need an explicit contract. Restarting processes alone does not supply those
-guarantees.
+the log. This means there is no per-command acknowledgement outcome to resolve,
+but the exact checkpoint durability boundary and handling of the unsaved tail
+still need an explicit contract. Restarting processes alone does not supply
+those guarantees.
 
 Reliable operation for months and 99.99% availability are targets, not established
 results. Full-session recovery duration and interruption frequency must be measured;

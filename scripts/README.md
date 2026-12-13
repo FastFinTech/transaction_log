@@ -54,7 +54,8 @@ The suite's default connection count is **eight** and sample count is **three**;
 individual `cargo bench` targets still default to one connection and one sample.
 Other flags include `--targets`, `--payload-bytes`, `--batch-records`,
 `--write-chunk-bytes`, `--retain-records`, `--warmup-records` and `--runs`.
-Retention requires omitting the raw-drain writer target. A zero warmup disables it.
+Retention requires omitting the raw-drain writer target. A zero warmup
+disables it.
 `--timeout-seconds` defaults to 3,600 seconds for each build/case, including all
 samples in that case; zero disables the timeout. Timeout is a failed run, not a
 valid throughput observation. `--help` describes the full CLI.
@@ -89,15 +90,19 @@ Git-ignored local storage alone is not an external history service.
 
 JSON schema version 1 contains:
 
-- Suite start/end UTC timestamps, status, optional stable runner label and Python version.
-- Git commit, dirty flag/status, and SHA-256 of Rust/Python/Cargo source/config files,
-  including untracked additions. Documentation/results are excluded from that hash.
-- Rust/compiler and Cargo versions, workspace profile settings, explicit relevant build environment
-  variables, and hashes of workspace/user Cargo config files. It never dumps the
-  full environment or credentials. Bench and inherited release-profile environment
-  overrides are included. Ancestor/global configuration outside these
-  locations is not exhaustively discovered; use a controlled runner configuration.
-- Exact workload settings and executed argv arrays, build exit code, and raw log names.
+- Suite start/end UTC timestamps, status, optional stable runner label and Python
+  version.
+- Git commit, dirty flag/status, and SHA-256 of Rust/Python/Cargo source/config
+  files, including untracked additions. Documentation/results are excluded from
+  that hash.
+- Rust/compiler and Cargo versions, workspace profile settings, explicit relevant
+  build environment variables, and hashes of workspace/user Cargo config files.
+  It never dumps the full environment or credentials. Bench and inherited
+  release-profile environment overrides are included. Ancestor/global
+  configuration outside these locations is not exhaustively discovered; use a
+  controlled runner configuration.
+- Exact workload settings and executed argv arrays, build exit code, and raw log
+  names.
 - Per-case status and the benchmark's `ENVIRONMENT` object: CPU, cores, RAM, OS,
   architecture, available parallelism and power plan/governor where available.
 - Normalized samples with elapsed seconds and throughput, original aggregate metrics,

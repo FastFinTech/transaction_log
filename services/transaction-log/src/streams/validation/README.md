@@ -43,8 +43,8 @@ async fn recover_log<F: ValidationFile>(
 ```
 
 Index recovery additionally requires `AsyncWrite`. For a pair acquired through
-[`StorageProvider`](crate::storage::StorageProvider), use `IndexedLogValidator` to
-coordinate both operations and establish append positions.
+[`StorageProvider`](crate::storage::StorageProvider), use `IndexedLogValidator`
+to coordinate both operations and establish append positions.
 
 <details>
 <summary>Design and maintenance notes</summary>

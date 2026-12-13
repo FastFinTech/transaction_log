@@ -95,7 +95,8 @@ owns construction and output completion.
 - Use typed identifiers for distinct domain concepts. Keep value objects' fields
   private and expose read-only accessors, following the existing `getset`
   conventions where appropriate. Give constructors and helpers only the visibility
-  their callers need; trusted construction should not become an unchecked public API.
+  their callers need; trusted construction should not become an unchecked
+  public API.
 - Put validation at the boundary that has enough information to enforce the full
   contract. Preserve established validity through ownership and API restrictions,
   so trusted hot-path getters need not revalidate. Avoid public constructors that
@@ -111,7 +112,8 @@ owns construction and output completion.
   Prefer exclusive ownership and `&mut self` for single-owner components. Async
   does not by itself require shared state, locks, runtime borrow checking or
   `Send`/`Sync` bounds. Let ordinary auto traits apply unless the contract requires
-  more. Introduce queues, workers, timers and pools only at the layer that needs them.
+  more. Introduce queues, workers, timers and pools only at the layer that
+  needs them.
 - Keep record payloads opaque to the record I/O layer. Event types, transaction
   structure, serialization choices, connection handshakes, scheduling, backpressure
   and replication policy belong to their owning application layers. Reusable I/O

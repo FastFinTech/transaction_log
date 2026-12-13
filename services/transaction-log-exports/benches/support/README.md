@@ -1,8 +1,9 @@
 # Writer and combined benchmark support
 
 Share producer workloads, startup coordination and reporting between the writer
-and combined TCP benchmarks. The reader-only target keeps its independent prebuilt
-sender. These are explicitly invoked harnesses; no hooks enter production record I/O.
+and combined TCP benchmarks. The reader-only target keeps its independent
+prebuilt sender. These are explicitly invoked harnesses; no hooks enter
+production record I/O.
 
 ## Types and modules
 
@@ -72,9 +73,10 @@ records are inspected/dropped after the reader timestamp; that cleanup can overl
 other workers still transferring. Evictions during transfer are measured.
 
 The reader-only target reports last-reader completion as its aggregate duration;
-the writer and combined targets also include the last sender's completion. Both durations are
-printed separately to make that distinction visible. Neither target measures
-per-record latency, acknowledgements, disk persistence or command handling.
+the writer and combined targets also include the last sender's completion.
+Both durations are printed separately to make that distinction visible. Neither
+target measures per-record latency, acknowledgements, disk persistence or
+command handling.
 Sender and receiver work overlap; subtracting their durations does not isolate CPU
 time. Amortized nanoseconds per record are throughput-derived, not latency samples.
 
@@ -162,8 +164,9 @@ deadline imposed on an explicitly requested long measurement.
 
 The program checks Cargo's `--bench` flag before configuration, fixture
 allocation, runtime creation or socket setup. Without it, or when `--test` is
-present, it prints a skip message. `--help` is always safe. The manifest uses `harness = false` and `test = false`; the extra guard remains
-necessary because all-target tests can still select custom benchmark executables.
+present, it prints a skip message. `--help` is always safe. The manifest uses
+`harness = false` and `test = false`; the extra guard remains necessary because
+all-target tests can still select custom benchmark executables.
 
 Configuration and `RESULT` lines identify target, workload, record/payload/batch
 sizes, chunk size and retention. Individual connection lines use the same timing

@@ -37,13 +37,14 @@ validated values and prints `Transaction Log v<version>`. Application-wide file
 source selection, stored-setting comparison, UUID assignment and startup recovery
 integration remain planned.
 
-The planned writer protocol grants a connected application write access to selected
-streams and reports their advancing checkpoints once per second. It does not send an
-acknowledgement for each individual write. If the service encounters an error, it
-crashes and attempts best-possible recovery. The writer application then restarts
-and reloads its state from the transaction log, resynchronizing from all data saved
-there; only the tiny tail that was not saved before the crash may be lost. This
-protocol and restart lifecycle are not implemented.
+The planned writer protocol grants a connected application write access to
+selected streams and reports their advancing checkpoints once per second. It
+does not send an acknowledgement for each individual write. If the service
+encounters an error, it crashes and attempts best-possible recovery. The writer
+application then restarts and reloads its state from the transaction log,
+resynchronizing from all data saved there; only the tiny tail that was not saved
+before the crash may be lost. This protocol and restart lifecycle are not
+implemented.
 
 <details>
 <summary>Design and maintenance notes</summary>

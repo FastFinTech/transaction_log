@@ -134,10 +134,11 @@ not an index address, last-byte position or cumulative byte count across files.
 It retains the full `u64` width because log files can exceed 4 GiB; `.get()` extracts
 the raw offset for I/O or encoding.
 
-Sequence 99,999 belongs to file zero; sequence 100,000 belongs to file one with a
-position in that new file. Deriving the file identity never increments the sequence.
-The checkpoint is a small owned `Copy` value with no allocation, mutable accessors
-or filesystem access, and its native layout does not define its serialization.
+Sequence 99,999 belongs to file zero; sequence 100,000 belongs to file one with
+a position in that new file. Deriving the file identity never increments the
+sequence. The checkpoint is a small owned `Copy` value with no allocation,
+mutable accessors or filesystem access, and its native layout does not define
+its serialization.
 
 The distinct checkpoint type gives a general record end its recovery meaning.
 An infallible constructor deliberately avoids a partial numeric check that could
@@ -198,9 +199,9 @@ persisted envelope is implemented, and metadata serialization does not change th
 binary record protocol or hot-path validation.
 
 **Persistence belongs to storage.** `checkpoint_file_path(stream_id)` names
-`{root}/streams/{stream_id:04}/checkpoint.json`. Advancing across log files does not
-change that location. Provider construction creates the stream directory but no
-checkpoint file. The initializer verifies the decoded stream ID against the
+`{root}/streams/{stream_id:04}/checkpoint.json`. Advancing across log files does
+not change that location. Provider construction creates the stream directory but
+no checkpoint file. The initializer verifies the decoded stream ID against the
 requested stream, then coordinates recovery and publication under the
 [storage checkpoint contract](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/storage/README.md#stream-checkpoints).
 Loading metadata alone does not make the stream ready.
@@ -234,10 +235,10 @@ can encounter a partially written final eight-byte entry.
 
 Each request fixes its end before copying instead of chasing a growing EOF. The
 planned writer status report includes advancing checkpoints for all streams locked
-by that writer. These checkpoints may lag received or appended data. Separately, any
-future read status must report only the **last queryable sequence number**. Absence
-is explicit when no queryable prefix exists; a recovering stream cannot advertise an
-unready checkpoint.
+by that writer. These checkpoints may lag received or appended data. Separately,
+any future read status must report only the **last queryable sequence number**.
+Absence is explicit when no queryable prefix exists; a recovering stream cannot
+advertise an unready checkpoint.
 
 That status is a snapshot of one replica. Every request still checks its range
 against that replica's ready prefix; an earlier status response proves neither
@@ -307,9 +308,10 @@ Checkpoint tests distinguish metadata correctness from validation of real storag
 <summary>Design and maintenance notes</summary>
 
 The model preserves the supplied typed endpoint at sequence zero, file rotation,
-positions above 4 GiB and the full sequence range. Literal JSON fixtures verify the
-readable field shape, pretty output, I/O round trips and exact large integer values;
-serialization and deserialization cannot silently agree on a different format.
+positions above 4 GiB and the full sequence range. Literal JSON fixtures verify
+the readable field shape, pretty output, I/O round trips and exact large integer
+values; serialization and deserialization cannot silently agree on a different
+format.
 
 Malformed cases cover missing, duplicate and unknown fields at all three object
 levels, invalid numeric types and values, truncated input and trailing garbage.

@@ -77,9 +77,9 @@ The configuration does not need its own `Arc` inside the provider.
 Callers construct configuration and await provider construction before using its
 methods. There is no separate initialization method or partially initialized
 provider exposed to callers. The current startup scaffold does not construct a
-provider. Per-stream recovery is implemented by `StreamInitializer`; application startup
-does not invoke it yet. There is no initialization flag or per-call readiness check;
-actual file operations must still handle their own I/O errors.
+provider. Per-stream recovery is implemented by `StreamInitializer`; application
+startup does not invoke it yet. There is no initialization flag or per-call
+readiness check; actual file operations must still handle their own I/O errors.
 
 #### Stream-directory initialization and failures
 
@@ -93,14 +93,16 @@ check-then-create race.
 
 Construction is safe to repeat for an existing root. Existing files and directory
 contents are left intact; construction does not scan, validate, truncate, overwrite
-or clean them up. The four deeper range directories and actual log/index/checkpoint files are
-not created. `create_log_and_index` creates those parents only as needed.
+or clean them up. The four deeper range directories and actual
+log/index/checkpoint files are not created. `create_log_and_index` creates those
+parents only as needed.
 
 The first creation failure stops construction without returning a provider.
-`StorageError::path()` identifies the full stream-directory path requested; the actual obstacle may be
-one of its parents. Its standard error source preserves the original `io::Error`,
-and its display includes both path and cause. For example, a regular file at
-`streams/0007` prevents that directory from being created and is left untouched.
+`StorageError::path()` identifies the full stream-directory path requested; the
+actual obstacle may be one of its parents. Its standard error source preserves
+the original `io::Error`, and its display includes both path and cause. For
+example, a regular file at `streams/0007` prevents that directory from being
+created and is left untouched.
 
 Failure or cancellation may leave earlier directories created. There is no
 rollback, and constructing again after the cause is resolved accepts that partial
@@ -173,8 +175,9 @@ state. Path shape alone does not establish a file's completeness or readiness.
 
 This is a fixed storage-layout contract, not a runtime directory-size setting.
 Changing digit widths, grouping, extensions, the checkpoint filename or the
-`streams` component changes where files are found. The provider is the authoritative home for naming; shared construction keeps
-readers, writers and recovery on the same paths.
+`streams` component changes where files are found. The provider is the
+authoritative home for naming; shared construction keeps readers, writers and
+recovery on the same paths.
 
 </details>
 
@@ -340,9 +343,10 @@ intermediate persistence type.
 types. Writes atomically replace the supplied metadata. Enforcing write-once
 establishment and retaining the permanent UUID/configuration belong to the
 clustering lifecycle caller, whose startup integration remains planned. See the
-[provider metadata contract](#provider-metadata-operations) for concrete errors, interrupted writes
-and durability limits. UUID establishment, configuration comparison and startup
-integration remain deferred and are not provider responsibilities.
+[provider metadata contract](#provider-metadata-operations) for concrete errors,
+interrupted writes and durability limits. UUID establishment, configuration
+comparison and startup integration remain deferred and are not provider
+responsibilities.
 
 `read_clustering_configuration().await` reads root `clustering.json`,
 bounds reads to 4 KiB and deserializes through the model's validation. Only the
@@ -428,8 +432,8 @@ This is metadata work outside the record hot path; no throughput is claimed.
 
 #### Stream checkpoints
 
-The [streams checkpoint module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/README.md#stream-checkpoint-model) owns
-`StreamCheckpoint`, its Serde representation, certification requirements and
+The [streams checkpoint module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/README.md#stream-checkpoint-model)
+owns `StreamCheckpoint`, its Serde representation, certification requirements and
 publication ordering. `read_checkpoint(stream_id).await` reads its JSON file with
 a 4 KiB inclusive limit, returning `None` only for a `NotFound` open failure
 (including an absent parent). It creates or modifies nothing. Other I/O, JSON and
@@ -450,11 +454,12 @@ expected JSON values.
 stream path from the model, requires an existing, durably established stream
 directory and exclusive ownership, and serializes before touching files. It
 writes a created or truncated `checkpoint.json.pending` (the checkpoint path with
-`.pending` appended), flushes pending writes to surface their errors, synchronizes its
-contents and metadata, closes it, then renames it over
+`.pending` appended), flushes pending writes to surface their errors,
+synchronizes its contents and metadata, closes it, then renames it over
 `checkpoint.json`. A stale pending file is never read as certified metadata;
-its contents are truncated before staging a replacement. Errors before rename preserve the
-previous checkpoint; errors after rename may leave the new checkpoint visible.
+its contents are truncated before staging a replacement. Errors before rename
+preserve the previous checkpoint; errors after rename may leave the new
+checkpoint visible.
 Cancellation can leave filesystem work in flight; quiesce outstanding I/O and
 reread after uncertain publication before recovery or another write. Model
 construction and storage writing do not certify log/index validity, compare
@@ -467,8 +472,9 @@ changed and its ancestors are not synchronized. Windows has no directory-durabil
 guarantee here. The caller must first establish the covered log/index prefix and
 its directory-entry durability; publishing a checkpoint does not synchronize
 those separate files or their parent directories. Tests verify first publication,
-replacement, stale staging truncation, staging/rename failures and retry after a failed
-rename; they do not simulate power loss or cancellation during filesystem I/O.
+replacement, stale staging truncation, staging/rename failures and retry after a
+failed rename; they do not simulate power loss or cancellation during filesystem
+I/O.
 
 </details>
 
@@ -528,7 +534,8 @@ requested path for every variant. I/O and JSON causes remain available through
 There are no deployment mismatch or startup policy variants. `StorageConfig`
 path resolution still returns `io::Error` before provider construction.
 Provider and validator tests check paths, preserved causes and failure propagation;
-metadata tests cover JSON rejection and size limits. The same error contract applies to every provider operation.
+metadata tests cover JSON rejection and size limits. The same error contract
+applies to every provider operation.
 
 ### Storage boundaries and future work
 
@@ -539,12 +546,13 @@ planned.
 <details>
 <summary>Design and maintenance notes</summary>
 
-The [streams module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/README.md) owns one log/index pair exclusively,
-enforces sequence continuity on append, orders output and reports separate flushed
-and synchronized endpoints. It finalizes a full, synchronized pair without
-changing paths. Its validator obtains handles through the provider, checks the
-untrusted suffix, removes corrupt tails, repairs its index and returns a synchronized
-endpoint, plus append-positioned file handles when partial.
+The [streams module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/README.md)
+owns one log/index pair exclusively, enforces sequence continuity on append,
+orders output and reports separate flushed and synchronized endpoints. It
+finalizes a full, synchronized pair without changing paths. Its validator
+obtains handles through the provider, checks the untrusted suffix, removes
+corrupt tails, repairs its index and returns a synchronized endpoint, plus
+append-positioned file handles when partial.
 
 Handle caching, coordination with independent readers, historical/sealed-file
 reads, startup integration and live file rotation remain unimplemented.
@@ -574,7 +582,7 @@ or recovery throughput has been measured.
 <details>
 <summary>Design and maintenance notes</summary>
 
-#### Constructed paths
+### Constructed paths
 
 - `log_file_path(id: LogFileId) -> PathBuf` returns the complete absolute log path.
 - `index_file_path(id: LogFileId) -> PathBuf` returns the paired index path with
@@ -589,8 +597,8 @@ of the provider's lifetime.
 
 Path construction is not expected to occur frequently enough to justify caching
 filenames or directory names. Ordinary string/path allocation is an explicit
-design choice. Caches, shared scratch buffers, fixed-size formatting and caller-supplied output
-buffers would add machinery without a demonstrated need.
+design choice. Caches, shared scratch buffers, fixed-size formatting and
+caller-supplied output buffers would add machinery without a demonstrated need.
 The log and index methods share one private formatter so their paths cannot
 silently diverge. Initialization and all path methods share the stream-base helper.
 That helper accepts a validated `StreamId`, preserving the type's domain contract
@@ -623,8 +631,8 @@ explains executable examples in this binary crate.
 <summary>Design and maintenance notes</summary>
 
 Location and checkpoint tests are specified in their owning
-[location module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/location/README.md#validation) and
-[streams module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/README.md#checkpoint-validation).
+[location module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/location/README.md#validation)
+and [streams module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/README.md#checkpoint-validation).
 
 Configuration tests cover relative
 root resolution, nonexistent roots and empty input. Provider tests use independent
@@ -666,12 +674,14 @@ Root-wide configuration tests use a separate metadata guard.
 <summary>Design and maintenance notes</summary>
 
 The crate-private, test-only `test_support` module serves provider, initializer,
-indexed-log writer and indexed-log validator tests. `storage_fixture().await` returns an owned
-`StorageFixture` guard with read-only `provider()` and `stream_id()` getters.
+indexed-log writer and indexed-log validator tests. `storage_fixture().await`
+returns an owned `StorageFixture` guard with read-only `provider()` and
+`stream_id()` getters.
 A Tokio `OnceCell` constructs the real provider and awaits `clear_all` exactly
 once before publishing it. Construction is not bypassed. An atomic counter
-assigns distinct IDs across all consuming suites; each additional stream has its own guard. Independent parameter-loop cases use
-separate guards, so allocation order and numeric IDs are not stable fixtures.
+assigns distinct IDs across all consuming suites; each additional stream has its
+own guard. Independent parameter-loop cases use separate guards, so allocation
+order and numeric IDs are not stable fixtures.
 
 Each guard owns only its stream's contents. Its `Drop` removes files and nested
 range directories, preserving the stream base. The guard outlives the
@@ -708,8 +718,9 @@ Successful guard cleanup leaves only the empty directory skeleton. Later runs
 reuse that layout; `cargo clean` removes it. An OS file lock held for the process
 lifetime excludes competing test processes using the cache. The small lock file
 remains beside it so another process cannot bypass exclusion by replacing the
-lock file. Lock acquisition runs on a blocking worker. Shared fixture initialization must complete before use or cleanup because
-cancellation does not stop spawned filesystem work.
+lock file. Lock acquisition runs on a blocking worker. Shared fixture
+initialization must complete before use or cleanup because cancellation does not
+stop spawned filesystem work.
 The static provider is intentionally retained; file cleanup belongs to the owned
 guards, and needs no runner script or suite-teardown hook.
 
@@ -726,7 +737,7 @@ Known complete byte fixtures, including a stream ID with a nonzero high byte,
 check that adaptation. A same-file fixture test verifies a second claim gets a
 different ID in the same root and preserves the first case's files. The consuming
 suites keep explicit expected endpoints/index bytes and run in parallel to expose
-accidental shared IDs or resets. This support changes test setup only; it makes no
-production recovery-throughput claim.
+accidental shared IDs or resets. This support changes test setup only; it makes
+no production recovery-throughput claim.
 
 </details>

@@ -99,13 +99,14 @@ exclusive write ownership and the established file positions through handover.
 <details>
 <summary>Design and maintenance notes</summary>
 
-**Dividing ownership.** `RecordWriter<L, ExistingRecords>` and `IndexWriter<I>` each
-own their destination and reusable pending buffer. The pair owns stream/sequence
-acceptance, progress and lifecycle state. The default index type is `File`;
-internal generic construction supports scripted destinations for deterministic
-failure tests. Concrete dispatch and exclusive mutable borrows need no internal
-worker, timer, queue, lock or imposed `Send` bound. Async I/O runs where the owner
-polls it, with runtime requirements supplied by the destinations.
+**Dividing ownership.** `RecordWriter<L, ExistingRecords>` and `IndexWriter<I>`
+each own their destination and reusable pending buffer. The pair owns
+stream/sequence acceptance, progress and lifecycle state. The default index
+type is `File`; internal generic construction supports scripted destinations for
+deterministic failure tests. Concrete dispatch and exclusive mutable borrows
+need no internal worker, timer, queue, lock or imposed `Send` bound. Async I/O
+runs where the owner polls it, with runtime requirements supplied by the
+destinations.
 
 **Trusted handover.** Recovery establishes a contiguous valid log prefix, exactly
 matching index entries, repaired tails, synchronization of both files and their

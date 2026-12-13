@@ -144,8 +144,9 @@ Clustered JSON is:
 {"cluster_id":"12345678-9abc-def0-1234-56789abcdef0","clustering_configuration":{"cluster":{"my_node_name":"master","cluster_domain":"cluster.example"}}}
 ```
 
-The [storage provider](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/storage/README.md#provider-metadata-operations) saves/restores this type
-directly using Serde in `clustering.json`, with no intermediate persistence model.
+The [storage provider](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/storage/README.md#provider-metadata-operations)
+saves/restores this type directly using Serde in `clustering.json`, with no
+intermediate persistence model.
 Storage owns filesystem operations and I/O/serialization errors; clustering owns
 the type. Startup does not yet invoke those operations. Cloning configuration
 copies its domain string; these values are not per-record hot-path state.
@@ -198,7 +199,8 @@ Hostname parsing retains an untrimmed input's allocation and lowercases in place
 trimming on success copies the trimmed text. Failures retain the original input.
 Membership owns only its domain string; raw conversion clones the borrowed raw
 node/domain strings, and cloning membership clones the domain. Formatting a node
-hostname allocates a new string, rather than caching three addresses for occasional use.
+hostname allocates a new string, rather than caching three addresses for
+occasional use.
 These are configuration operations, not per-record work. There are no locks,
 workers, DNS queries, unsafe code or performance measurements here.
 

@@ -13,7 +13,6 @@ outside their measured workloads.
 | [`record_writer`](record_writer.rs) | Real `RecordWriter` | Raw byte drain; no `RecordReader` or CRC validation | Compare writer changes independently of reader changes. |
 | [`record_io`](record_io.rs) | Real `RecordWriter` | Real `RecordReader`, including CRC validation | Check the combined path after either side changes. |
 
-
 [Support](support/README.md) shares writer/combined workers and reporting;
 [environment](environment/README.md) collects machine context outside timing.
 
@@ -100,20 +99,23 @@ cargo bench -p transaction-log-exports --bench record_writer --locked -- --write
 
 The options below in the reader section also apply to the writer targets, with these
 differences: `--batch-records` counts records per `flush_buffer`, `--retain-records`
-is available only on targets with a real reader, and the writer targets additionally
-accept `--workload serialize|copy` and `--write-chunk-bytes N` (positive, default 8).
+is available only on targets with a real reader, and the writer targets
+additionally accept `--workload serialize|copy` and `--write-chunk-bytes N`
+(positive, default 8).
 An explicit chunk option with the copy workload is rejected. Each run prints its
-configuration and per-connection/aggregate `RESULT` data. The writer targets time a
-common worker start through the last sender **or** receiver completion, print both
-durations, and verify encoded byte counts and clean EOF. The combined target also
-validates and counts every record. The raw-drain target derives its record count
-from completed writer calls and does not claim to validate record contents.
+configuration and per-connection/aggregate `RESULT` data. The writer targets time
+a common worker start through the last sender **or** receiver completion, print
+both durations, and verify encoded byte counts and clean EOF. The combined
+target also validates and counts every record. The raw-drain target derives its
+record count from completed writer calls and does not claim to validate record
+contents.
 
-At the defaults, 100 million records are **206.4 GB of encoded traffic**. Input is
-generated progressively, not materialized in full. Memory scales with per-writer
-batch capacity, copy fixtures and receiver retention. Sixteen workers run for eight
-connections, competing for the same machine's CPU and memory resources. Fresh
-writers may grow their batches during timing; the warmup uses separate writers.
+At the defaults, 100 million records are **206.4 GB of encoded traffic**. Input
+is generated progressively, not materialized in full. Memory scales with
+per-writer batch capacity, copy fixtures and receiver retention. Sixteen workers
+run for eight connections, competing for the same machine's CPU and memory
+resources. Fresh writers may grow their batches during timing; the warmup uses
+separate writers.
 
 These are opt-in executables, with the same early skip guard as `record_reader`.
 Ordinary tests and all-target test runs must never launch a long transfer.
@@ -249,15 +251,17 @@ is measured. The two consumption modes are selected before the read loop so
 immediate-drop mode has no retention branch or queue operations per record.
 
 The encoder stays local to this benchmark to keep its prebuilt-byte producer
-independent of `RecordWriter`. It follows the public little-endian wire contract and uses CRC-32C over
-the finalized header and payload. It never calls private constructors or casts
-native header memory. Each batch cycles through valid stream IDs; sequence
-numbers advance within each stream in that batch. **The exact batch is replayed,
-so IDs and sequence numbers repeat between batches and connections.** This intentionally removes
-producer encoding/CRC computation from the timed workload. The generic reader
-does not enforce sequence continuity; this fixture is unsuitable for benchmarking
-a future service endpoint that does. Keep that distinction explicit rather than
-loosening service validation to accept a benchmark.
+independent of `RecordWriter`. It follows the public little-endian wire contract
+and uses CRC-32C over the finalized header and payload. It never calls private
+constructors or casts native header memory. Each batch cycles through valid
+stream IDs; sequence numbers advance within each stream in that batch.
+**The exact batch is replayed, so IDs and sequence numbers repeat between
+batches and connections.** This intentionally removes producer encoding/CRC
+computation from the timed workload.
+The generic reader does not enforce sequence continuity; this fixture is
+unsuitable for benchmarking a future service endpoint that does. Keep that
+distinction explicit rather than loosening service validation to accept a
+benchmark.
 
 ### Results and their limits
 
@@ -292,7 +296,8 @@ sampling or regression threshold. A custom benchmark main keeps a 100-million-
 record transfer a single deliberate operation. Criterion can be added later
 for focused microbenchmarks without changing this executable's timing contract.
 In-memory decoding/extraction benchmarks, cross-machine clients, mixed payload
-distributions, remain future work. Automated baseline comparison is implemented by the suite runner.
+distributions, remain future work. Automated baseline comparison is implemented
+by the suite runner.
 
 </details>
 
