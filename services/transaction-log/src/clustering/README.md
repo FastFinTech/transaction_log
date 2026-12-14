@@ -1,27 +1,24 @@
 # Clustering
 
-Scaffolding for fixed-membership cluster startup and runtime coordination. Validated
-configuration models are implemented; networking, handshakes, replication and
-readiness are not. The executable currently validates inputs, prints its version
-and exits.
+Scaffolding for fixed-membership cluster startup and runtime coordination.
+Networking, handshakes, replication and readiness are planned.
 
 ## Types and modules
 
-| Module | Responsibility |
+| Type | Responsibility |
 | --- | --- |
-| [`configuration`] | Validated deployment settings, node/domain values and established configuration with a supplied UUID. |
+| [`Options`](crate::configuration::Options) | Operator inputs for future startup. |
+| [`ClusteringConfiguration`](crate::configuration::ClusteringConfiguration) | Established deployment settings and the supplied UUID. |
+| [`StorageProvider`](crate::storage::StorageProvider) | Read and publish established deployment settings and checkpoints. |
 
-[Raw configuration](crate::raw_configuration) owns loading, and
-[storage](crate::storage) can persist the established value. UUID assignment and
-startup integration remain planned. The
 [cluster design](https://github.com/FastFinTech/transaction_log/blob/main/CLUSTERING.md)
-records the agreed lifecycle and open questions.
+records the agreed lifecycle and open questions. UUID assignment and startup
+integration remain planned.
 
 ## Behavior and guarantees
 
-Only the configuration contracts are implemented. The planned runtime uses one
-permanent master and exactly two required replicas, with no election or degraded
-service mode.
+The planned runtime uses one permanent master and exactly two required replicas.
+A session requires all three configured members.
 
 <details>
 <summary>Design and maintenance notes</summary>

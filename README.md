@@ -6,9 +6,9 @@ for applications on private networks. The design builds toward durable ordered
 streams, historical reads and fixed-membership replication.
 
 **Implemented:** binary record I/O, indexed file appends, storage metadata and
-per-stream recovery. **Current executable:** a configuration-validation scaffold
-that prints its version and exits. Clustering and application messages are mostly
-scaffolding; client serving, replication and startup integration remain planned.
+per-stream recovery. The current executable prints its version and exits.
+Clustering and application messages are mostly scaffolding. Client serving,
+replication and startup integration remain planned.
 
 ## Build and run
 
@@ -16,14 +16,12 @@ The workspace uses Rust edition 2024 and is tested with Rust 1.98.1. From the
 repository root:
 
 ```sh
-cargo run -- --cluster-mode single --storage-directory ./data
-cargo run -- --help
+cargo run --locked --bin transaction-log
 cargo test --workspace --locked
 ```
 
-The executable does not yet create storage or start a server. The
-[service overview](services/transaction-log/README.md) describes its current behavior
-and [raw configuration inputs](services/transaction-log/src/raw_configuration/README.md).
+The [service overview](services/transaction-log/README.md) describes the
+implemented components and links to the [configuration API](services/transaction-log/src/configuration/README.md).
 
 Dev and test builds disable incremental compilation because some restricted
 environments block hard links in Rust's incremental cache. This can slow rebuilds
@@ -36,8 +34,8 @@ to enable incremental compilation.
 | --- | --- | --- |
 | Record I/O | Typed identities, CRC framing, retained immutable records, batched reader and synchronous writer modes. | Additional workload and latency measurements. |
 | Storage and streams | Paths, fresh pairs, indexed ordered appends, flush/sync/finalization, metadata persistence and per-stream recovery with checkpoint advancement. | Startup-wide orchestration, live rotation and durability scheduling. |
-| Configuration | CLI/environment loading, typed fixed-topology values and stored configuration APIs. | UUID establishment and comparison with persisted settings at startup. |
-| Clustering and messages | Configuration models and module scaffolding; reusable message framing is available separately. | Version/identity exchanges, replication, coordination and application schemas. |
+| Configuration | CLI/environment option parsing, typed fixed-topology values and storage of established clustering settings. | Executable option loading, UUID establishment and comparison with persisted settings at startup. |
+| Clustering and messages | Module scaffolding and reusable message framing. | Version/identity exchanges, replication, coordination and application schemas. |
 | Serving | Location and range models. | Client lifecycle, writer stream locks, ingestion admission/queues/routing, historical queries, subscriptions and periodic writer checkpoint status. |
 | Measurement | Independent and combined record benchmarks, saved artifacts, reporting and explicit-budget comparisons. | Disk/recovery/replication benchmarks, dedicated performance workers and CI artifact hosting. |
 

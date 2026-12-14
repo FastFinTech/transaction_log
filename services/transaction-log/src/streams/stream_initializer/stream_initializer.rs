@@ -276,8 +276,8 @@ mod tests {
     use super::{InitializationState, StreamInitializer};
     use crate::{
         storage::{
-            StorageConfig, StorageError, StorageProvider,
-            test_support::{record_fixture, storage_fixture},
+            StorageError, StorageProvider,
+            test_support::{record_fixture, storage_configuration, storage_fixture},
         },
         streams::{
             IndexFileValidationError, IndexedLogValidationError, LogFileId, LogFileNumber,
@@ -609,7 +609,7 @@ mod tests {
     #[tokio::test]
     async fn discovery_preserves_io_errors_and_previous_state() {
         let directory = tempfile::tempdir().unwrap();
-        let provider = StorageProvider::new(StorageConfig::new(directory.path().into()).unwrap())
+        let provider = StorageProvider::new(storage_configuration(directory.path()))
             .await
             .unwrap();
         let stream_id = StreamId::new(7).unwrap();

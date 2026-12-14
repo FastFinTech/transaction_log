@@ -1,16 +1,34 @@
 //! Shared filesystem fixtures for service tests. See the storage README.
 
 use std::{
+    ffi::OsStr,
     fs,
     io::{self, Write},
     path::Path,
     sync::atomic::{AtomicU16, Ordering},
 };
 
+use conf::Conf;
 use tokio::sync::OnceCell;
 use transaction_log_exports::StreamId;
 
-use super::{StorageConfig, StorageError, StorageProvider};
+use crate::configuration::{StorageConfiguration, StorageOptions};
+
+use super::{StorageError, StorageProvider};
+
+/// Parses explicit storage options and validates an existing test root.
+pub(crate) fn storage_configuration(root: &Path) -> StorageConfiguration {
+    let options = StorageOptions::try_parse_from(
+        [
+            OsStr::new("transaction-log"),
+            OsStr::new("--storage-directory"),
+            root.as_os_str(),
+        ],
+        [] as [(&str, &str); 0],
+    )
+    .unwrap();
+    StorageConfiguration::try_from(&options).unwrap()
+}
 
 /// Owns one test stream's contents, keeping its base directory on drop.
 /// Declare before file handles and await all I/O before leaving its scope.
@@ -98,7 +116,8 @@ pub(super) async fn shared_storage() -> &'static StorageProvider {
             })
             .await
             .unwrap();
-            let mut provider = StorageProvider::new(StorageConfig::new(root).unwrap())
+            tokio::fs::create_dir_all(&root).await.unwrap();
+            let mut provider = StorageProvider::new(storage_configuration(&root))
                 .await
                 .unwrap();
             provider.clear_all().await.unwrap();

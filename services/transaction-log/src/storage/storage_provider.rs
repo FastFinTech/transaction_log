@@ -1,5 +1,5 @@
-use super::{StorageConfig, StorageError};
-use crate::clustering::configuration::EstablishedClusteringConfiguration;
+use super::StorageError;
+use crate::configuration::{ClusteringConfiguration, StorageConfiguration};
 use crate::streams::{LogFileId, LogFileNumber, StreamCheckpoint};
 use std::{
     io,
@@ -24,11 +24,11 @@ use transaction_log_exports::StreamId;
 /// It has no path cache, locks, background tasks or initialization flag.
 #[derive(Debug)]
 pub struct StorageProvider {
-    config: StorageConfig,
+    config: StorageConfiguration,
 }
 
 impl StorageProvider {
-    /// Takes ownership of configuration and creates the root and all stream bases.
+    /// Takes ownership of validated storage configuration and creates the stream bases.
     ///
     /// Creates missing parents and `streams/0000` through `streams/4095` using
     /// Tokio filesystem operations. Existing directories and their contents are
@@ -45,7 +45,7 @@ impl StorageProvider {
     ///
     /// Returns [`StorageError`] at the first directory that cannot be
     /// created, preserving the requested path and the underlying I/O error.
-    pub async fn new(config: StorageConfig) -> Result<Self, StorageError> {
+    pub async fn new(config: StorageConfiguration) -> Result<Self, StorageError> {
         let provider = Self { config };
         for stream_id in StreamId::all() {
             let path = provider.stream_directory(stream_id);
@@ -158,7 +158,7 @@ impl StorageProvider {
     /// Pending staging is ignored, whether or not the published file exists.
     pub async fn read_clustering_configuration(
         &self,
-    ) -> Result<Option<EstablishedClusteringConfiguration>, StorageError> {
+    ) -> Result<Option<ClusteringConfiguration>, StorageError> {
         const MAX_CLUSTERING_CONFIGURATION_BYTES: u64 = 4096;
 
         let path = self.clustering_configuration_file_path();
@@ -180,7 +180,7 @@ impl StorageProvider {
     /// a UUID, check peer agreement, enforce a process lock or establish readiness.
     pub async fn write_clustering_configuration(
         &self,
-        configuration: &EstablishedClusteringConfiguration,
+        configuration: &ClusteringConfiguration,
     ) -> Result<(), StorageError> {
         let path = self.clustering_configuration_file_path();
         write_json_atomic(&path, configuration).await
@@ -663,27 +663,28 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
     use crate::{
-        storage::test_support::storage_fixture,
+        storage::test_support::{storage_configuration, storage_fixture},
         streams::{LogFileIdRangeError, LogFileNumber},
     };
 
-    use super::{LogFileId, StorageConfig, StorageError, StorageProvider, StreamId};
+    use super::{LogFileId, StorageError, StorageProvider, StreamId};
 
     #[test]
     fn unpolled_construction_creates_nothing() {
         let temporary = tempfile::tempdir().unwrap();
-        let root = temporary.path().join("absent");
-        let construction = StorageProvider::new(StorageConfig::new(root.clone()).unwrap());
-        assert!(!root.exists());
+        let root = temporary.path();
+        let construction = StorageProvider::new(storage_configuration(root));
+        assert_eq!(root.read_dir().unwrap().count(), 0);
         drop(construction);
-        assert!(!root.exists());
+        assert_eq!(root.read_dir().unwrap().count(), 0);
     }
 
     #[tokio::test]
     async fn construction_creates_only_stream_bases_and_preserves_existing_contents() {
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path().join("new").join("replica");
-        let provider = StorageProvider::new(StorageConfig::new(root.clone()).unwrap())
+        fs::create_dir_all(&root).unwrap();
+        let provider = StorageProvider::new(storage_configuration(&root))
             .await
             .unwrap();
 
@@ -714,7 +715,7 @@ mod tests {
         fs::write(&unrelated, b"keep me").unwrap();
 
         drop(provider);
-        let reopened = StorageProvider::new(StorageConfig::new(root.clone()).unwrap())
+        let reopened = StorageProvider::new(storage_configuration(&root))
             .await
             .unwrap();
         assert_eq!(reopened.root_directory(), root);
@@ -733,7 +734,7 @@ mod tests {
     async fn clear_all_preserves_stream_bases_and_removes_all_test_contents() {
         let temporary = tempfile::tempdir().unwrap();
         let root = temporary.path();
-        let mut provider = StorageProvider::new(StorageConfig::new(root.into()).unwrap())
+        let mut provider = StorageProvider::new(storage_configuration(root))
             .await
             .unwrap();
 
@@ -789,10 +790,9 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         let sentinel = outside.path().join("keep");
         fs::write(&sentinel, b"outside data").unwrap();
-        let mut provider =
-            StorageProvider::new(StorageConfig::new(temporary.path().into()).unwrap())
-                .await
-                .unwrap();
+        let mut provider = StorageProvider::new(storage_configuration(temporary.path()))
+            .await
+            .unwrap();
         let base = provider.stream_directory(StreamId::MIN);
         symlink(outside.path(), base.join("linked-directory")).unwrap();
         symlink(&sentinel, temporary.path().join("linked-file")).unwrap();
@@ -818,7 +818,7 @@ mod tests {
         let collision = streams.join("0007");
         fs::write(&collision, b"not a directory").unwrap();
 
-        let error = StorageProvider::new(StorageConfig::new(temporary.path().to_owned()).unwrap())
+        let error = StorageProvider::new(storage_configuration(temporary.path()))
             .await
             .unwrap_err();
 
@@ -833,10 +833,9 @@ mod tests {
         assert!(!streams.join("0008").exists());
 
         fs::remove_file(collision).unwrap();
-        let provider =
-            StorageProvider::new(StorageConfig::new(temporary.path().to_owned()).unwrap())
-                .await
-                .unwrap();
+        let provider = StorageProvider::new(storage_configuration(temporary.path()))
+            .await
+            .unwrap();
         assert_eq!(provider.root_directory(), temporary.path());
         assert_eq!(streams.read_dir().unwrap().count(), 4096);
         assert!(streams.join("4095").is_dir());
@@ -852,11 +851,17 @@ mod tests {
             let temporary = tempfile::tempdir().unwrap();
             let root = temporary.path().join("data/replica");
             let collision = temporary.path().join(blocked);
-            fs::create_dir_all(collision.parent().unwrap()).unwrap();
+            fs::create_dir_all(&root).unwrap();
+            let configuration = storage_configuration(&root);
+            // The root or an ancestor can be replaced after validation.
+            if root.starts_with(&collision) {
+                fs::remove_dir(&root).unwrap();
+                if collision != root {
+                    fs::remove_dir(&collision).unwrap();
+                }
+            }
             fs::write(&collision, b"preserve this file").unwrap();
-            let error = StorageProvider::new(StorageConfig::new(root.clone()).unwrap())
-                .await
-                .unwrap_err();
+            let error = StorageProvider::new(configuration).await.unwrap_err();
 
             assert_eq!(error.path(), root.join("streams/0000"));
             assert!(error.source().unwrap().is::<io::Error>());
@@ -939,7 +944,8 @@ mod tests {
             .unwrap()
             .join("log data");
         let root = current.join(&relative);
-        let provider = StorageProvider::new(StorageConfig::new(relative).unwrap())
+        fs::create_dir(&root).unwrap();
+        let provider = StorageProvider::new(storage_configuration(&relative))
             .await
             .unwrap();
         let id = LogFileId::new(StreamId::MIN, LogFileNumber::MIN);
@@ -965,7 +971,8 @@ mod tests {
         let root = temporary
             .path()
             .join(OsString::from_vec(b"log-\xff".to_vec()));
-        let provider = StorageProvider::new(StorageConfig::new(root.clone()).unwrap())
+        fs::create_dir(&root).unwrap();
+        let provider = StorageProvider::new(storage_configuration(&root))
             .await
             .unwrap();
         let id = LogFileId::new(StreamId::MIN, LogFileNumber::MIN);
@@ -984,7 +991,7 @@ mod tests {
     #[tokio::test]
     async fn maximum_log_search_backtracks_past_empty_and_index_only_branches() {
         let temporary = tempfile::tempdir().unwrap();
-        let provider = StorageProvider::new(StorageConfig::new(temporary.path().into()).unwrap())
+        let provider = StorageProvider::new(storage_configuration(temporary.path()))
             .await
             .unwrap();
         assert_eq!(
@@ -1053,7 +1060,7 @@ mod tests {
     #[tokio::test]
     async fn maximum_log_search_ignores_noncanonical_entries_and_reports_io_errors() {
         let temporary = tempfile::tempdir().unwrap();
-        let provider = StorageProvider::new(StorageConfig::new(temporary.path().into()).unwrap())
+        let provider = StorageProvider::new(storage_configuration(temporary.path()))
             .await
             .unwrap();
         let stream = temporary.path().join("streams/0000");
@@ -1507,9 +1514,7 @@ mod tests {
 mod clustering_configuration_tests {
     use super::*;
     use crate::{
-        clustering::configuration::{
-            ClusterMembership, ClusteringConfiguration, Hostname, NodeName,
-        },
+        configuration::{ClusterMembership, ClusteringMode, Hostname, NodeName},
         storage::test_support::{remove_test_path, report_cleanup_error, shared_storage},
     };
     use std::fs;
@@ -1592,14 +1597,14 @@ mod clustering_configuration_tests {
             );
             assert!(!root.join("clustering.json").exists());
             assert_eq!(root.read_dir().unwrap().count(), 1);
-            let config = match node {
-                None => ClusteringConfiguration::Single,
-                Some(node) => ClusteringConfiguration::Cluster(ClusterMembership::new(
+            let mode = match node {
+                None => ClusteringMode::Single,
+                Some(node) => ClusteringMode::Cluster(ClusterMembership::new(
                     node,
                     Hostname::parse("cluster.example".into()).unwrap(),
                 )),
             };
-            let stored = EstablishedClusteringConfiguration::new(Uuid::from_u128(1), config);
+            let stored = ClusteringConfiguration::new(Uuid::from_u128(1), mode);
             provider
                 .write_clustering_configuration(&stored)
                 .await
@@ -1630,18 +1635,12 @@ mod clustering_configuration_tests {
             .unwrap();
         assert_eq!(
             loaded,
-            EstablishedClusteringConfiguration::new(
-                Uuid::from_u128(1),
-                ClusteringConfiguration::Single
-            )
+            ClusteringConfiguration::new(Uuid::from_u128(1), ClusteringMode::Single)
         );
         // Published metadata takes precedence over staging and accepts exactly 4 KiB.
         assert_eq!(fs::read(&path).unwrap(), bytes);
         assert_eq!(fs::read(&pending).unwrap(), b"interrupted staging");
-        let replacement = EstablishedClusteringConfiguration::new(
-            Uuid::from_u128(2),
-            ClusteringConfiguration::Single,
-        );
+        let replacement = ClusteringConfiguration::new(Uuid::from_u128(2), ClusteringMode::Single);
         provider
             .write_clustering_configuration(&replacement)
             .await
@@ -1694,10 +1693,7 @@ mod clustering_configuration_tests {
         );
         assert!(!path.exists());
         assert_eq!(fs::read(&pending).unwrap(), b"partial");
-        let stored = EstablishedClusteringConfiguration::new(
-            Uuid::from_u128(1),
-            ClusteringConfiguration::Single,
-        );
+        let stored = ClusteringConfiguration::new(Uuid::from_u128(1), ClusteringMode::Single);
         provider
             .write_clustering_configuration(&stored)
             .await
@@ -1713,7 +1709,7 @@ mod clustering_configuration_tests {
 #[cfg(test)]
 mod checkpoint_tests {
     use super::*;
-    use crate::storage::test_support::storage_fixture;
+    use crate::storage::test_support::{storage_configuration, storage_fixture};
     use std::fs;
 
     #[tokio::test]
@@ -1811,8 +1807,7 @@ mod checkpoint_tests {
     #[tokio::test]
     async fn checkpoint_publication_requires_existing_parents_and_does_not_load_staging() {
         let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().join("absent");
-        let provider = StorageProvider::new(StorageConfig::new(root.clone()).unwrap())
+        let provider = StorageProvider::new(storage_configuration(directory.path()))
             .await
             .unwrap();
         let checkpoint: StreamCheckpoint = serde_json::from_str(

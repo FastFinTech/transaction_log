@@ -1,12 +1,10 @@
 # Clustering and read replicas
 
 This document records the agreed initial deployment and recovery design.
-[Validated configuration](services/transaction-log/src/clustering/configuration/README.md)
-and [raw inputs](services/transaction-log/src/raw_configuration/README.md)
-are implemented, including startup loading and static validation. Startup prints
-the version and exits without accessing storage. Setup, networking, cluster
-enrollment, replication, command-handler connections and the lifecycle below
-remain planned.
+The [configuration module](services/transaction-log/src/configuration/README.md)
+defines operator options and validated clustering settings. The executable
+prints its version and exits. Startup integration, cluster enrollment,
+networking, replication and command-handler connections remain planned.
 The [main README](README.md) tracks overall progress.
 
 ## Permanent mode and fixed membership
@@ -33,10 +31,10 @@ check remains planned.
 If the master fails, commands remain unavailable until the same logical master
 recovers. Deployment may replace its process while preserving storage and identity.
 
-The planned master generates a cluster UUID at first establishment; ordinary
-restarts retain it. `EstablishedClusteringConfiguration` represents that UUID
-with deployment configuration in either mode, and the storage provider saves and
-restores it directly. UUID establishment and startup use remain unimplemented.
+The planned master generates a cluster UUID at first establishment. Ordinary
+restarts retain it. `ClusteringConfiguration` carries that UUID and the
+deployment settings in either mode. The storage provider saves and restores it
+directly. UUID establishment and startup integration remain planned.
 The configured domain is a routing namespace, not a cluster ID.
 Persisted member/storage identities must prevent replacement or empty storage from
 silently substituting for an initialized member. Exactly two processes claiming
@@ -83,9 +81,8 @@ recovery/resynchronization. For fresh storage, first validate inputs and inspect
 the root without modifying it. Only after all members establish the cluster and
 agree may startup publish permanent local configuration. Failed first
 connection/settings attempts must leave fresh storage unassigned so settings can
-be corrected. The executable currently loads and validates local settings via
-the [startup module](services/transaction-log/src/startup/README.md).
-Storage inspection, establishment and delayed publication remain planned.
+be corrected. The [startup design](services/transaction-log/src/startup/README.md)
+describes the planned ordering for inspection, establishment and publication.
 Do not admit command handlers until all three fixed members are connected and
 their durable histories reconciled. Open sockets alone are insufficient readiness.
 Recovery must preserve saved data even if the master lacks records retained by

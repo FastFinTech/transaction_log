@@ -324,7 +324,8 @@ writer/validator tests. Each independent case owns a distinct stream guard,
 including parameter-loop cases; extra streams have their own guards. They outlive
 file handles and completed I/O, clean only their streams on scope exit or unwinding,
 and preserve empty bases for reuse. Cases run without a stream mutex. The case
-that deliberately damages a stream base uses an isolated temporary provider.
+that deliberately damages a stream base validates its existing temporary root,
+builds an isolated provider, and then introduces the obstruction.
 
 Literal record templates keep fixed framing, sequences and payloads; a fixture
 helper adapts the stream ID and CRC independently of the production encoder. Known

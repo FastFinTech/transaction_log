@@ -2,20 +2,19 @@
 
 The application crate combines storage and stream operations with a minimal
 executable scaffold. It is intended as a cloud transaction-log service for
-applications on private networks, storing generic opaque records. Record persistence
-and per-stream recovery are implemented; the executable currently validates
-configuration, prints its version and exits. It does not yet open storage, serve
-clients or run replication.
+applications on private networks, storing generic opaque records. Record
+persistence and per-stream recovery are implemented. The executable currently
+prints its version and exits.
 
 ## Types and modules
 
 | Module | Responsibility |
 | --- | --- |
-| [`startup`] | Load and validate the executable's configuration. |
-| [`raw_configuration`] | Raw CLI/environment inputs and optional caller-supplied document mapping. |
+| [`startup`] | Planned ordering for configuration, identity establishment and recovery. |
+| [`configuration`] | Operator options and validated storage and clustering settings. |
 | [`storage`] | Directory layout, file acquisition, discovery, removal and metadata persistence. |
 | [`streams`] | Typed locations, ordered paired appends, recovery and checkpoint advancement. |
-| [`clustering`] | Implemented configuration values within a scaffold for future session coordination. |
+| [`clustering`] | Scaffold for fixed-membership coordination and replication. |
 | [`messages`] | Scaffold for application gossip/control schemas and exchanges. |
 
 ## Usage
@@ -23,22 +22,19 @@ clients or run replication.
 From the workspace root:
 
 ```sh
-cargo run -- --cluster-mode single --storage-directory ./data
-cargo run -- --help
+cargo run --locked --bin transaction-log
 ```
 
-The storage default is `./data` on Windows and `/data` elsewhere. The loader
-resolves this path to an absolute root without opening it. Help is generated
-from configuration fields. Missing or invalid required settings fail before
-successful version output.
+This prints `Transaction Log v<version>`. See [`configuration`] for an example
+that parses options and assembles an application configuration.
 
 ## Behavior and guarantees
 
-[`startup::ApplicationConfiguration::load()`] loads process arguments and
-environment variables and returns validated storage and clustering settings.
-The executable then prints `Transaction Log v<version>` and exits. Application-wide
-file source selection, stored-setting comparison, UUID assignment and startup
-recovery integration remain planned.
+[`configuration::Options`] can parse CLI arguments, environment variables and
+a caller-supplied document. [`storage::StorageProvider`] reads and writes
+established [`configuration::ClusteringConfiguration`] records and stream
+checkpoints. The [`startup`] design describes how a future executable will use
+these APIs to establish identity, check stored settings and recover streams.
 
 The planned writer protocol grants a connected application write access to
 selected streams and reports their advancing checkpoints once per second. It

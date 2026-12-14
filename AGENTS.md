@@ -103,9 +103,10 @@ owns construction and output completion.
   do only partial validation while appearing to establish complete validity.
   Raw-value validity and stateful rules such as sequence continuity are different
   responsibilities; the latter need the layer that owns the relevant stream state.
-- Keep source parsing in `raw_configuration`. Have startup obtain each subsystem's
-  raw input through a read-only accessor and call the typed configuration's
-  `TryFrom` implementation. The typed configuration owns static validation.
+- Keep source parsing in `configuration::Options`. Have startup obtain each
+  subsystem's input through a read-only accessor and call `TryFrom` when the
+  options supply the full typed configuration. Each typed configuration owns
+  static validation of its values.
   Persisted-settings checks belong to a later startup step.
 - Prefer concrete callbacks and generic static dispatch to boxed callbacks, queued
   trait objects or custom serializer traits when those abstractions add no needed

@@ -10,31 +10,43 @@ integration remains planned.
 
 | Type | Responsibility |
 | --- | --- |
-| [`StorageConfig`] | Own an immutable absolute root, resolved without filesystem changes. |
+| [`StorageConfiguration`](crate::configuration::StorageConfiguration) | Own an absolute root checked to refer to an existing directory. |
 | [`StorageProvider`] | Construct paths and perform directory, file and metadata operations. |
 | [`StorageError`] | Preserve the affected path and concrete I/O, JSON or size-limit failure. |
 
 [Stream operations](crate::streams) own record ordering, recovery decisions and
-checkpoint certification. [Clustering configuration](crate::clustering::configuration)
-owns the established deployment value stored by this provider.
+checkpoint certification. The provider persists the established deployment value
+defined by [`ClusteringConfiguration`](crate::configuration::ClusteringConfiguration).
 
 ## Usage
 
-Resolve the root, then await provider construction before requesting a fresh pair:
+Validate an existing root, then await provider construction before requesting a
+fresh pair.
 
 ```no_run
-use std::path::PathBuf;
+use conf::Conf;
+use std::{ffi::OsStr, path::Path};
 use tokio::fs::File;
 use transaction_log::{
-    storage::{StorageConfig, StorageProvider},
+    configuration::{StorageConfiguration, StorageOptions},
+    storage::StorageProvider,
     streams::LogFileId,
 };
 
 async fn create_pair(
-    root: PathBuf,
+    root: &Path,
     file_id: LogFileId,
 ) -> Result<(File, File), Box<dyn std::error::Error>> {
-    let storage = StorageProvider::new(StorageConfig::new(root)?).await?;
+    let options = StorageOptions::try_parse_from(
+        [
+            OsStr::new("transaction-log"),
+            OsStr::new("--storage-directory"),
+            root.as_os_str(),
+        ],
+        [] as [(&str, &str); 0],
+    )?;
+    let config = StorageConfiguration::try_from(&options)?;
+    let storage = StorageProvider::new(config).await?;
     Ok(storage.create_log_and_index(file_id).await?)
 }
 ```
@@ -47,49 +59,40 @@ handles are owned by the caller, which coordinates access and durability.
 
 ### Configuration and ownership
 
-Configuration anchors relative roots to the current directory once. Provider
-construction creates all 4,096 stream bases before returning; it establishes
-existence, not exclusivity or durable directory entries.
+Configuration anchors relative roots to the current directory once and checks
+that the root already exists as a directory. Provider construction ensures all
+4,096 stream bases exist before returning. Callers own access coordination and
+directory durability.
 
 <details>
 <summary>Design and maintenance notes</summary>
 
-`StorageConfig::try_from` takes a borrowed `&Path`, resolves it with
-`std::path::absolute` and owns the result. `StorageConfig::new(PathBuf)` uses
-the same conversion. Anchoring the root at configuration construction keeps it
-fixed across working-directory changes. `root_directory()` borrows the resolved
-path as `&Path`.
+`StorageConfiguration::try_from(&StorageOptions)` resolves the configured path
+and checks its directory metadata synchronously. The check follows symlinks,
+and the configuration retains the absolute configured path as a native
+`PathBuf`, including spaces, Unicode and OS-specific non-UTF-8 data. An empty
+directory is valid. This read-only step leaves provisioning to the caller.
 
-Absolute-path resolution does not create or inspect the root, resolve symlinks,
-or require it to exist. Platform-specific lexical rules apply; this is not
-filesystem canonicalization. Empty or otherwise rejected paths and failures to
-obtain the working directory return the underlying `io::Error`. Root paths remain
-native `PathBuf` values, including spaces, Unicode and OS-specific non-UTF-8 data.
-
-`StorageProvider::new(config: StorageConfig)` is async and returns
-`Result<StorageProvider, StorageError>`. It takes ownership and creates the root
-and all stream base directories before returning a provider.
-`root_directory()` borrows the absolute configured root.
+`StorageProvider::new(config: StorageConfiguration)` is async and returns
+`Result<StorageProvider, StorageError>`. It takes ownership and ensures the
+stream directory layout exists. `root_directory()` borrows the absolute
+configured root. The earlier metadata check describes the root at the time of
+conversion. Directory operations use the filesystem state at the time they run.
 The provider is immutable, has no interior mutability or background tasks, and
 can be shared through `Arc<StorageProvider>` when multiple components need it.
 The configuration does not need its own `Arc` inside the provider.
 
 Callers construct configuration and await provider construction before using its
-methods. There is no separate initialization method or partially initialized
-provider exposed to callers. The current startup scaffold does not construct a
-provider. Per-stream recovery is implemented by `StreamInitializer`; application
-startup does not invoke it yet. There is no initialization flag or per-call
-readiness check; actual file operations must still handle their own I/O errors.
+methods. A returned provider has completed directory initialization. Application
+startup integration for the provider and per-stream recovery remains planned.
 
 #### Stream-directory initialization and failures
 
 `StorageProvider::new(config).await` performs directory initialization. It uses
 `StreamId::all()` to visit every supported, typed stream ID in ascending order,
-calling Tokio's `create_dir_all` for each stream base. This ensures the root,
-`streams`, and `0000` through `4095` exist.
-There is no preceding existence check: creation itself accepts existing
-directories and reports failures, avoiding a redundant filesystem lookup and
-check-then-create race.
+calling Tokio's `create_dir_all` for each stream base. Directory creation accepts
+existing directories and reports obstructions directly. It ensures that the
+root, `streams`, and `0000` through `4095` exist by the time it completes.
 
 Construction is safe to repeat for an existing root. Existing files and directory
 contents are left intact; construction does not scan, validate, truncate, overwrite
@@ -317,9 +320,9 @@ cancellation during kernel I/O. Pair creation has no throughput measurement.
 | Operation | Contract |
 | --- | --- |
 | `read_checkpoint(stream_id)` | Read the published checkpoint with an inclusive 4 KiB limit; absence returns `None`. |
-| `read_clustering_configuration()` | Read the published established configuration with the same limit; absence returns `None`. |
+| `read_clustering_configuration()` | Read the published `ClusteringConfiguration` with the same limit; absence returns `None`. |
 | `write_checkpoint(&checkpoint)` | Stage, synchronize and replace the supplied checkpoint. The caller certifies its covered records and index. |
-| `write_clustering_configuration(&configuration)` | Stage, synchronize and replace supplied deployment metadata. The lifecycle caller enforces permanent identity and write-once establishment. |
+| `write_clustering_configuration(&configuration)` | Stage, synchronize and replace the supplied `ClusteringConfiguration`. The lifecycle caller enforces permanent identity and write-once establishment. |
 
 Readers ignore `.pending` files. Writers serialize before I/O and publish by
 rename. A failure after rename can leave the new document visible. Unix publication
@@ -331,11 +334,9 @@ Ancestors and covered log/index files require their owner's durability ordering.
 
 #### Clustering configuration persistence
 
-The application-owned
-[`EstablishedClusteringConfiguration`](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/clustering/configuration/README.md#established-configuration)
+[`ClusteringConfiguration`](crate::configuration::ClusteringConfiguration)
 combines validated deployment configuration with its permanent UUID in either
-mode. Clustering owns its value and Serde contracts; storage introduces no
-intermediate persistence type.
+mode. Storage uses the configuration module's Serde representation directly.
 
 `StorageProvider::read_clustering_configuration` and
 `write_clustering_configuration` directly deserialize/serialize that type in root
@@ -531,8 +532,9 @@ parsing errors, including domain validation during deserialization;
 `TooLarge { path, max_bytes }` reports a bounded-read limit. `path()` borrows the
 requested path for every variant. I/O and JSON causes remain available through
 `std::error::Error::source` and can be matched/downcast without string parsing.
-There are no deployment mismatch or startup policy variants. `StorageConfig`
-path resolution still returns `io::Error` before provider construction.
+[`StorageConfiguration`](crate::configuration::StorageConfiguration) path
+resolution and metadata checks return `io::Error` before provider construction.
+The clustering lifecycle owns policy errors such as deployment mismatch.
 Provider and validator tests check paths, preserved causes and failure propagation;
 metadata tests cover JSON rejection and size limits. The same error contract
 applies to every provider operation.
@@ -634,19 +636,20 @@ Location and checkpoint tests are specified in their owning
 [location module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/location/README.md#validation)
 and [streams module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/README.md#checkpoint-validation).
 
-Configuration tests cover relative root resolution from a borrowed path,
-nonexistent roots and the error kind for empty input. Provider tests use independent
-path fixtures at every three-digit carry boundary and the numeric maximum, along
-with stream limits, Unicode/space-containing roots, and no filesystem side effects
-from path construction. Checkpoint fixtures cover stream limits, the stable base
-directory and filename, and paths before any files exist. Relative-root and
-Unix-only non-UTF-8-root checks cover checkpoint paths as well.
+Configuration tests cover relative root resolution, empty directories, missing
+paths, and non-directory paths. Provider tests use independent path fixtures at
+every three-digit carry boundary and the numeric maximum, along with stream
+limits, Unicode and spaces in roots, and no filesystem side effects from path
+construction. Checkpoint fixtures cover stream limits, the stable base directory
+and filename, and paths before any files exist. Relative-root and Unix-only
+non-UTF-8-root checks cover checkpoint paths as well.
 
 Construction, layout-damage and special-root tests use isolated temporary
-directories. They verify all 4,096 stream bases, absence of eagerly created range
-directories, repeated construction, preservation of existing contents, collisions
-at the root/parent/stream levels, retained causes and retry after partial
-initialization. Their temporary directory owners clean up after handles close.
+directories and validate each root before constructing the provider. They verify
+all 4,096 stream bases, absence of eagerly created range directories, repeated
+construction, preservation of existing contents, collisions at the root, parent
+or stream level, retained causes and retry after partial initialization. Their
+temporary directory owners clean up after handles close.
 Tests do not change the process-wide working directory. Routine filesystem tests
 use the shared fixture below instead of repeatedly creating/removing all bases.
 
@@ -677,11 +680,12 @@ The crate-private, test-only `test_support` module serves provider, initializer,
 indexed-log writer and indexed-log validator tests. `storage_fixture().await`
 returns an owned `StorageFixture` guard with read-only `provider()` and
 `stream_id()` getters.
-A Tokio `OnceCell` constructs the real provider and awaits `clear_all` exactly
-once before publishing it. Construction is not bypassed. An atomic counter
-assigns distinct IDs across all consuming suites; each additional stream has its
-own guard. Independent parameter-loop cases use separate guards, so allocation
-order and numeric IDs are not stable fixtures.
+A Tokio `OnceCell` initializes the shared fixture. It provisions the test root,
+validates its storage options, constructs the provider and awaits `clear_all`
+once before publishing it. An atomic counter assigns distinct IDs across all
+consuming suites. Each additional stream has its own guard. Independent
+parameter-loop cases use separate guards, so allocation order and numeric IDs
+are not stable fixtures.
 
 Each guard owns only its stream's contents. Its `Drop` removes files and nested
 range directories, preserving the stream base. The guard outlives the
