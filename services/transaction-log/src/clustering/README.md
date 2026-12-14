@@ -11,9 +11,10 @@ and exits.
 | --- | --- |
 | [`configuration`] | Validated deployment settings, node/domain values and established configuration with a supplied UUID. |
 
-[Raw configuration](crate::configuration) owns loading, and [storage](crate::storage)
-can persist the established value. UUID assignment and startup integration remain
-planned. The [cluster design](https://github.com/FastFinTech/transaction_log/blob/main/CLUSTERING.md)
+[Raw configuration](crate::raw_configuration) owns loading, and
+[storage](crate::storage) can persist the established value. UUID assignment and
+startup integration remain planned. The
+[cluster design](https://github.com/FastFinTech/transaction_log/blob/main/CLUSTERING.md)
 records the agreed lifecycle and open questions.
 
 ## Behavior and guarantees

@@ -1,9 +1,8 @@
-# Configuration inputs
+# Raw configuration inputs
 
 Load raw service options from CLI arguments and environment variables, with optional
-caller-supplied documents. Startup converts clustering inputs into validated values,
-prints the application version and exits. Storage and cluster startup integration
-remain planned.
+caller-supplied documents. The [startup loader](crate::startup::load_configuration)
+converts raw inputs into validated application settings.
 
 ## Types and modules
 
@@ -36,8 +35,8 @@ arguments and environment pairs, useful for embedding and tests:
 ```rust
 use conf::Conf;
 use transaction_log::{
-    configuration::RawApplicationConfiguration,
     clustering::configuration::ClusteringConfiguration,
+    raw_configuration::RawApplicationConfiguration,
 };
 
 let raw = RawApplicationConfiguration::try_parse_from(
@@ -125,9 +124,9 @@ first-load assignment and later storage agreement remain lifecycle work.
 ### Executable behavior
 
 `conf::Conf::parse` handles process inputs and generated `--help`. Help exits
-successfully before required-field checks. Loading errors fail; typed conversion
-errors propagate through the entry point. Successful conversion prints the embedded
-version and exits, without storage access, UUID assignment or cluster connections.
+successfully before required-field checks. Loading errors fail before startup
+passes the owned inputs to the subsystem validators. The [service overview](crate)
+describes the executable after validation.
 
 ## Performance
 
@@ -137,7 +136,8 @@ and no configuration-throughput measurements are available.
 ## Validation
 
 ```powershell
-cargo test -p transaction-log --locked configuration
+cargo test -p transaction-log --locked raw_configuration
+cargo test -p transaction-log --locked clustering::configuration
 cargo clippy -p transaction-log --all-targets --locked -- -D warnings
 cargo fmt --all --check
 cargo rustdoc -p transaction-log --bin transaction-log --locked -- -D warnings

@@ -1,4 +1,4 @@
-use crate::configuration::RawClusteringConfiguration;
+use crate::raw_configuration::RawClusteringConfiguration;
 use serde::{Deserialize, Serialize};
 
 use super::{ClusterMembership, ClusteringConfigurationError, NodeName};

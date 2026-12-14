@@ -17,9 +17,9 @@ establishment, persisted-setting comparison and runtime coordination remain plan
 | [`ClusteringConfigurationError`] | Preserve mode, conditional-field, node and hostname failures. |
 | [`HostnameError`] / [`HostnameErrorKind`] | Retain original hostname input and a typed validation reason. |
 
-[Raw inputs](crate::configuration) own loading. [Storage](crate::storage) persists
-the established value; the [clustering overview](crate::clustering) owns planned
-session behavior.
+[Raw inputs](crate::raw_configuration) own loading. [Storage](crate::storage)
+persists the established value; the [clustering overview](crate::clustering) owns
+planned session behavior.
 
 ## Usage
 

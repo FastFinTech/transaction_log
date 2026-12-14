@@ -2,7 +2,7 @@
 
 This document records the agreed initial deployment and recovery design.
 [Validated configuration](services/transaction-log/src/clustering/configuration/README.md)
-and [raw inputs](services/transaction-log/src/configuration/README.md)
+and [raw inputs](services/transaction-log/src/raw_configuration/README.md)
 are implemented, including startup loading and static validation. Startup prints
 the version and exits without accessing storage. Setup, networking, cluster
 enrollment, replication, command-handler connections and the lifecycle below
@@ -83,8 +83,9 @@ recovery/resynchronization. For fresh storage, first validate inputs and inspect
 the root without modifying it. Only after all members establish the cluster and
 agree may startup publish permanent local configuration. Failed first
 connection/settings attempts must leave fresh storage unassigned so settings can
-be corrected. The executable currently performs only the read-only cluster
-check; establishment and delayed publication remain planned.
+be corrected. The executable currently loads and validates local settings via
+the [startup module](services/transaction-log/src/startup/README.md).
+Storage inspection, establishment and delayed publication remain planned.
 Do not admit command handlers until all three fixed members are connected and
 their durable histories reconciled. Open sockets alone are insufficient readiness.
 Recovery must preserve saved data even if the master lacks records retained by

@@ -23,7 +23,7 @@ cargo test --workspace --locked
 
 The executable does not yet create storage or start a server. The
 [service overview](services/transaction-log/README.md) describes its current behavior
-and [configuration inputs](services/transaction-log/src/configuration/README.md).
+and [raw configuration inputs](services/transaction-log/src/raw_configuration/README.md).
 
 Dev and test builds disable incremental compilation because some restricted
 environments block hard links in Rust's incremental cache. This can slow rebuilds

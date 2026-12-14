@@ -11,7 +11,8 @@ clients or run replication.
 
 | Module | Responsibility |
 | --- | --- |
-| [`configuration`] | Raw CLI/environment inputs and optional caller-supplied document mapping. |
+| [`startup`] | Load and validate the executable's configuration. |
+| [`raw_configuration`] | Raw CLI/environment inputs and optional caller-supplied document mapping. |
 | [`storage`] | Directory layout, file acquisition, discovery, removal and metadata persistence. |
 | [`streams`] | Typed locations, ordered paired appends, recovery and checkpoint advancement. |
 | [`clustering`] | Implemented configuration values within a scaffold for future session coordination. |
@@ -26,15 +27,17 @@ cargo run -- --cluster-mode single --storage-directory ./data
 cargo run -- --help
 ```
 
-The storage default is `./data` on Windows and `/data` elsewhere; the option above
-only loads a path today. Help is generated from configuration fields. Missing or
-invalid required settings fail before successful version output.
+The storage default is `./data` on Windows and `/data` elsewhere. The loader
+resolves this path to an absolute root without opening it. Help is generated
+from configuration fields. Missing or invalid required settings fail before
+successful version output.
 
 ## Behavior and guarantees
 
-Startup parses process arguments/environment, converts the clustering inputs into
-validated values and prints `Transaction Log v<version>`. Application-wide file
-source selection, stored-setting comparison, UUID assignment and startup recovery
+[`startup::load_configuration()`] loads process arguments and environment
+variables and returns validated storage and clustering settings. The executable
+then prints `Transaction Log v<version>` and exits. Application-wide file source
+selection, stored-setting comparison, UUID assignment and startup recovery
 integration remain planned.
 
 The planned writer protocol grants a connected application write access to
