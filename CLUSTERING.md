@@ -2,10 +2,10 @@
 
 This document records the agreed initial deployment and recovery design.
 The [configuration module](services/transaction-log/src/configuration/README.md)
-defines operator options and validated clustering settings. Startup can serve
-the cluster UUID endpoint. The executable prints its version and exits.
-Executable integration, replica UUID lookup, cluster enrollment, replication
-and command-handler connections remain planned.
+defines operator options and validated clustering settings. Startup serves the
+cluster UUID endpoint and initializes fresh replicas from the master. The
+executable prints its version and exits. Executable integration, authenticated
+cluster enrollment, replication and command-handler connections remain planned.
 The [main README](README.md) tracks overall progress.
 
 ## Permanent mode and fixed membership
@@ -29,8 +29,8 @@ recovers. Deployment may replace its process while preserving storage and identi
 either mode. Startup preserves the saved UUID and generates one for fresh
 standalone or master storage. The master assigns the authoritative cluster UUID
 and saves it with its local settings. Each fresh replica obtains that UUID
-from the master through the planned identity exchange and saves it with its own
-settings. The configured domain supplies the routing namespace. Changing the
+from the master over HTTP and saves it with its own settings. The configured
+domain supplies the routing namespace. Changing the
 domain requires coordinated validation, which remains planned.
 Persisted member/storage identities must prevent replacement or empty storage from
 silently substituting for an initialized member. Exactly two processes claiming
@@ -57,16 +57,17 @@ The configuration specifications own parsing and error contracts.
 
 Replicas initiate clustering connections to the master. Cluster, command-handler
 and read traffic use fixed separate ports. Startup serves the cluster ID route
-on port `8081` for any clustered node with an established identity. Command-handler
-and read port assignments remain open. The planned first-time replica lookup
-will request the UUID from the master. See the
+on port `8081` for any clustered node with an established identity. A fresh
+replica uses this port to request its UUID from the derived master hostname.
+Command-handler and read port assignments remain open. See the
 [cluster ID route](services/transaction-log/src/clustering/README.md#cluster-id-route).
 
-Runtime handshakes must verify expected peer slots and reject
-duplicate active slots. Different DNS names may lead to the same process; DNS
-is neither authentication nor storage identity. Shared agreement compares validated
-cluster domains, excluding local slots. Membership stores only the local slot and
-domain; the three node hostnames are derived when needed.
+The initial UUID lookup relies on deployment DNS and routing to select the
+master. Runtime handshakes must verify expected peer slots and reject duplicate
+active slots. Peer authentication and storage identity checks remain planned.
+Shared agreement compares validated cluster domains, excluding local slots.
+Membership stores only the local slot and domain. The three node hostnames are
+derived when needed.
 
 Local debugging can use three containers with network aliases, or separate native
 processes with local address mappings and listeners bound to distinct addresses.

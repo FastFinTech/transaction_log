@@ -34,7 +34,7 @@ to enable incremental compilation.
 | --- | --- | --- |
 | Record I/O | Typed identities, CRC framing, retained immutable records, batched reader and synchronous writer modes. | Additional workload and latency measurements. |
 | Storage and streams | Paths, fresh pairs, indexed ordered appends, flush/sync/finalization, metadata persistence and per-stream recovery with checkpoint advancement. | Startup-wide orchestration, live rotation and durability scheduling. |
-| Configuration | CLI/environment parsing, startup checks against stored settings and UUID establishment for standalone and master storage. | Executable integration and replica UUID lookup. |
+| Configuration | CLI/environment parsing, startup checks against stored settings and UUID establishment for standalone and clustered storage. | Executable integration and peer authentication. |
 | Clustering and messages | Cluster UUID endpoint, startup listener and reusable message framing. | Version/identity exchanges, replication, coordination and application schemas. |
 | Serving | Location and range models. | Client lifecycle, writer stream locks, ingestion admission/queues/routing, historical queries, subscriptions and periodic writer checkpoint status. |
 | Measurement | Independent and combined record benchmarks, saved artifacts, reporting and explicit-budget comparisons. | Disk/recovery/replication benchmarks, dedicated performance workers and CI artifact hosting. |

@@ -1,9 +1,9 @@
 # Application startup
 
 Startup checks the operator's clustering settings against stored deployment
-metadata, establishes identity for fresh standalone and master storage, and
-serves the cluster ID endpoint for established clustered nodes. The executable
-currently prints its version and exits.
+metadata, establishes identity for fresh storage, and serves the cluster ID
+endpoint for established clustered nodes. The executable currently prints its
+version and exits.
 
 ## Types and modules
 
@@ -14,6 +14,7 @@ currently prints its version and exits.
 | [`StorageConfiguration`](crate::configuration::StorageConfiguration) | Validate that the absolute storage root refers to an existing directory. |
 | [`ClusteringMode`](crate::configuration::ClusteringMode) | Represent the requested deployment mode and its validated membership, if clustered. |
 | [`ClusteringConfiguration`](crate::configuration::ClusteringConfiguration) | Store the validated deployment mode with its established UUID. |
+| [`ClusterClient`](crate::clustering::ClusterClient) | Fetch the cluster UUID from the master for a fresh replica. |
 | [`StorageProvider`](crate::storage::StorageProvider) | Initialize stream directories and read and write persisted settings. |
 
 ## Behavior and guarantees
@@ -33,12 +34,14 @@ a shared domain, which the configuration value types validate.
 When settings exist, the configured deployment mode must match. A cluster also
 requires the saved local slot and the same normalized domain. A changed domain
 requires coordinated validation, which is pending. The saved settings and UUID
-stay as written.
+stay as written. An established replica uses its saved UUID.
 
 For fresh standalone or master storage, startup generates a version 4 UUID and
-saves it with the local settings. For fresh replica storage, startup takes the
-UUID from the master and saves it with the replica's local settings. The lookup
-is still a stub, so fresh replica startup currently errors before publication.
+saves it with the local settings. For fresh replica storage, startup uses a
+[`ClusterClient`] to fetch the master's UUID and then saves it with the replica's
+local settings. If lookup fails, startup returns the error before publication,
+leaving the replica eligible to retry on a later start. See the
+[cluster client](crate::clustering#cluster-client) for the lookup contract.
 
 Standalone startup returns `Ok(())` after completing the configuration step.
 For an established master or replica, startup binds `0.0.0.0:8081` and awaits
@@ -63,11 +66,6 @@ access for establishment and honor the publication completion rules. See the
 [storage metadata operations](crate::storage#provider-metadata-operations) and
 [cluster design](https://github.com/FastFinTech/transaction_log/blob/main/CLUSTERING.md#coordinated-operating-sessions).
 
-The replica passes the derived master hostname to `get_cluster_id_from_master_node`.
-The future exchange must establish the master's identity before accepting the
-UUID. The master is the authority for the UUID, so a successful lookup supplies
-the identity required for local publication.
-
 </details>
 
 ## Validation
@@ -79,7 +77,7 @@ cargo test -p transaction-log --locked storage
 ```
 
 Startup tests cover clustering option validation, publication and restart for
-standalone and master storage, the pending replica lookup, and compatibility
-checks with saved settings. Configuration tests cover source parsing and field
-validation. Storage tests cover directory initialization, metadata reads,
-persistence, and failure handling.
+standalone and master storage, and compatibility checks with saved settings.
+Configuration tests cover source parsing and field validation. Storage tests
+cover directory initialization, metadata reads, persistence, and failure
+handling. The clustering module tests the HTTP lookup.

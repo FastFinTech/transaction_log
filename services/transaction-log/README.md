@@ -33,10 +33,11 @@ that parses options and assembles an application configuration.
 [`configuration::Options`] can parse CLI arguments, environment variables and
 a caller-supplied document. [`storage::StorageProvider`] reads and writes
 established [`configuration::ClusteringConfiguration`] records and stream
-checkpoints. [`startup`] uses these APIs to check stored settings and assign a
-UUID to fresh standalone and master deployments. After confirming a clustered
-node's UUID, startup serves the cluster ID endpoint. Replica UUID lookup,
-stream recovery during startup and executable integration remain planned.
+checkpoints. [`startup`] checks stored settings, creates a UUID for fresh
+standalone and master deployments, and obtains the master's UUID for a fresh
+replica. After confirming a clustered node's UUID, startup serves the cluster
+ID endpoint. Stream recovery during startup and executable integration remain
+planned.
 
 The planned writer protocol grants a connected application write access to
 selected streams and reports their advancing checkpoints once per second. It

@@ -9,7 +9,7 @@ use tokio::net::TcpListener;
 use uuid::Uuid;
 
 use crate::{
-    clustering::cluster_routes,
+    clustering::{CLUSTER_PORT, ClusterClient, cluster_routes},
     configuration::{
         ClusterMembership, ClusteringConfiguration, ClusteringMode, ClusteringOptions, Hostname,
         NodeName, Options, StorageConfiguration,
@@ -17,7 +17,8 @@ use crate::{
     storage::StorageProvider,
 };
 
-const CLUSTER_LISTEN_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 8081);
+const CLUSTER_LISTEN_ADDR: SocketAddr =
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), CLUSTER_PORT);
 
 /// Loads or establishes the local clustering settings and serves the cluster routes.
 ///
@@ -30,8 +31,8 @@ const CLUSTER_LISTEN_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNS
 /// # Errors
 ///
 /// Returns errors from parsing options, validating configuration, accessing
-/// storage, or starting the server. The first-time replica UUID lookup and
-/// changes to the saved cluster domain are still pending.
+/// storage, fetching the master's UUID, or starting the server. Changes to the
+/// saved cluster domain still require coordination.
 pub async fn startup() -> Result<()> {
     let configuration = confirm_clustering_configuration(Options::try_parse()?).await?;
     if matches!(configuration.mode(), ClusteringMode::Cluster(_)) {
@@ -101,16 +102,14 @@ fn validate_saved_settings(saved: &ClusteringMode, requested: &ClusteringMode) -
 async fn establish_clustering(mode: ClusteringMode) -> Result<ClusteringConfiguration> {
     let cluster_id = match &mode {
         ClusteringMode::Cluster(membership) if !membership.is_master() => {
-            get_cluster_id_from_master_node(&membership.hostname(NodeName::Master)).await?
+            ClusterClient::new(membership)?
+                .master()
+                .get_cluster_id()
+                .await?
         }
         ClusteringMode::Single | ClusteringMode::Cluster(_) => Uuid::new_v4(),
     };
     Ok(ClusteringConfiguration::new(cluster_id, mode))
-}
-
-async fn get_cluster_id_from_master_node(master_hostname: &str) -> Result<Uuid> {
-    // TODO: Connect to the master and obtain the cluster UUID during establishment.
-    bail!("fetching the cluster UUID from {master_hostname} is not implemented")
 }
 
 #[cfg(test)]
@@ -278,27 +277,5 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(tokio::fs::read(&metadata).await.unwrap(), published);
-    }
-
-    #[tokio::test]
-    async fn fresh_replica_leaves_metadata_unassigned_without_the_master_uuid() {
-        let root = tempfile::tempdir().unwrap();
-        let error = confirm_clustering_configuration(options(
-            root.path(),
-            &[
-                ("TL_CLUSTER_MODE", "cluster"),
-                ("TL_CLUSTER_MY_NODE_NAME", "replica-2"),
-                ("TL_CLUSTER_DOMAIN", " DB.EXAMPLE. "),
-            ],
-        ))
-        .await
-        .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("fetching the cluster UUID from master.db.example.")
-        );
-        assert!(!root.path().join("clustering.json").exists());
-        assert!(!root.path().join("clustering.json.pending").exists());
     }
 }
