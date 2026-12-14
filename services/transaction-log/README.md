@@ -10,7 +10,7 @@ prints its version and exits.
 
 | Module | Responsibility |
 | --- | --- |
-| [`startup`] | Planned ordering for configuration, identity establishment and recovery. |
+| [`startup`] | Check stored deployment settings and establish a standalone deployment identity. |
 | [`configuration`] | Operator options and validated storage and clustering settings. |
 | [`storage`] | Directory layout, file acquisition, discovery, removal and metadata persistence. |
 | [`streams`] | Typed locations, ordered paired appends, recovery and checkpoint advancement. |
@@ -33,8 +33,9 @@ that parses options and assembles an application configuration.
 [`configuration::Options`] can parse CLI arguments, environment variables and
 a caller-supplied document. [`storage::StorageProvider`] reads and writes
 established [`configuration::ClusteringConfiguration`] records and stream
-checkpoints. The [`startup`] design describes how a future executable will use
-these APIs to establish identity, check stored settings and recover streams.
+checkpoints. [`startup`] uses these APIs to check stored settings and establish
+fresh standalone deployments. The executable still needs integration with startup,
+cluster enrollment and stream recovery.
 
 The planned writer protocol grants a connected application write access to
 selected streams and reports their advancing checkpoints once per second. It

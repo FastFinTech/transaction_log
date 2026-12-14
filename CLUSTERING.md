@@ -10,32 +10,26 @@ The [main README](README.md) tracks overall progress.
 ## Permanent mode and fixed membership
 
 A database is initialized as either single or cluster. Its persisted mode is
-permanent: standalone storage cannot later become clustered, and clustered storage
-cannot be opened standalone. Configuration changes and process restarts do not
-change initialized state. Local mode/node/domain metadata and atomic JSON
-publication are implemented in the [storage module](services/transaction-log/src/storage/README.md#clustering-configuration-persistence).
-Storage writes replace existing metadata; the clustering lifecycle caller owns
-write-once establishment and preservation of permanent identity. That enforcement
-is not yet wired into startup.
+permanent. Startup checks `--cluster-mode` against the saved metadata and rejects
+a mismatch. The lifecycle caller enforces permanent identity and write-once
+establishment through the [storage metadata API](services/transaction-log/src/storage/README.md#clustering-configuration-persistence).
 Cluster enrollment and complete cross-platform durable publication remain to be
-specified. The same permanence applies to `--cluster-mode`; future startup must
-reject disagreement with stored configuration.
+specified.
 
 Each cluster has exactly one permanent master and two permanent replicas:
 `master`, `replica-1`, `replica-2`. There is no replica count setting, arbitrary
 member list, live enrollment, election, promotion or automatic master failover.
 The local node name (`--cluster-my-node-name`) is permanent for initialized storage.
-Restarting or editing configuration must not change it; startup must reject a
-configured slot that differs from persisted local configuration. This startup
-check remains planned.
+Startup rejects a configured slot that differs from persisted local configuration.
 If the master fails, commands remain unavailable until the same logical master
 recovers. Deployment may replace its process while preserving storage and identity.
 
-The planned master generates a cluster UUID at first establishment. Ordinary
-restarts retain it. `ClusteringConfiguration` carries that UUID and the
-deployment settings in either mode. The storage provider saves and restores it
-directly. UUID establishment and startup integration remain planned.
-The configured domain is a routing namespace, not a cluster ID.
+`ClusteringConfiguration` carries the permanent UUID and deployment settings in
+either mode. Startup preserves the saved UUID and assigns one when establishing
+standalone storage. For cluster establishment, the master proposes the shared
+UUID and each replica obtains it through the planned identity exchange. The
+configured domain supplies the routing namespace. Changing the domain requires
+coordinated validation, which remains planned.
 Persisted member/storage identities must prevent replacement or empty storage from
 silently substituting for an initialized member. Exactly two processes claiming
 replica slots do not prove a safe recovery. Enrollment, storage
@@ -77,12 +71,13 @@ publication and pod startup ordering belong to deployment design.
 ## Coordinated operating sessions
 
 During startup, accept clustering connections and perform
-recovery/resynchronization. For fresh storage, first validate inputs and inspect
-the root without modifying it. Only after all members establish the cluster and
-agree may startup publish permanent local configuration. Failed first
-connection/settings attempts must leave fresh storage unassigned so settings can
-be corrected. The [startup design](services/transaction-log/src/startup/README.md)
-describes the planned ordering for inspection, establishment and publication.
+recovery/resynchronization. Storage provider construction may initialize stream
+directories before startup loads the saved settings. Startup may publish
+permanent clustered configuration only after all members establish the cluster
+and agree. Failed first connection or settings attempts must leave the cluster
+identity unassigned so settings can be corrected. See the
+[startup configuration step](services/transaction-log/src/startup/README.md) for
+the current behavior and outstanding coordination work.
 Do not admit command handlers until all three fixed members are connected and
 their durable histories reconciled. Open sockets alone are insufficient readiness.
 Recovery must preserve saved data even if the master lacks records retained by

@@ -7,13 +7,14 @@ Networking, handshakes, replication and readiness are planned.
 
 | Type | Responsibility |
 | --- | --- |
-| [`Options`](crate::configuration::Options) | Operator inputs for future startup. |
+| [`Options`](crate::configuration::Options) | Operator inputs for startup. |
 | [`ClusteringConfiguration`](crate::configuration::ClusteringConfiguration) | Established deployment settings and the supplied UUID. |
 | [`StorageProvider`](crate::storage::StorageProvider) | Read and publish established deployment settings and checkpoints. |
 
 [cluster design](https://github.com/FastFinTech/transaction_log/blob/main/CLUSTERING.md)
-records the agreed lifecycle and open questions. UUID assignment and startup
-integration remain planned.
+records the agreed lifecycle and open questions. [Startup](crate::startup) checks
+local configuration. Establishing a shared cluster UUID and running a coordinated
+session remain planned.
 
 ## Behavior and guarantees
 

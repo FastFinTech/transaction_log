@@ -12,7 +12,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs"] }
 transaction-log-exports = { path = "../transaction-log-exports" }
-uuid.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [dev-dependencies]
 crc32c.workspace = true
