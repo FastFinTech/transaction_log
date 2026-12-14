@@ -7,22 +7,24 @@ use uuid::Uuid;
 
 use crate::{
     configuration::{
-        ClusteringConfiguration, ClusteringMode, NodeName, Options, StorageConfiguration,
+        ClusterMembership, ClusteringConfiguration, ClusteringMode, ClusteringOptions, Hostname,
+        NodeName, Options, StorageConfiguration,
     },
     storage::StorageProvider,
 };
 
 /// Loads process options and establishes or checks the local clustering settings.
 ///
-/// Directory initialization completes before the metadata read. A standalone
-/// deployment with no saved settings gets a new UUID and a configuration file.
+/// Directory initialization completes before the metadata read. With no saved
+/// settings, a standalone node or master generates a UUID. A replica obtains its
+/// UUID from the master. Startup then saves the UUID with the local settings.
 /// The caller must arrange exclusive access to the storage root.
 ///
 /// # Errors
 ///
 /// Returns errors from parsing options, validating configuration, or accessing
-/// storage. First-time clustered startup and changes to the saved cluster domain
-/// require coordination that is still pending.
+/// storage. The first-time replica UUID lookup and changes to the saved cluster
+/// domain are still pending.
 pub async fn startup() -> Result<()> {
     startup_with_options(Options::try_parse()?).await
 }
@@ -30,47 +32,63 @@ pub async fn startup() -> Result<()> {
 async fn startup_with_options(options: Options) -> Result<()> {
     let storage_configuration = StorageConfiguration::try_from(options.storage())?;
     let storage = StorageProvider::new(storage_configuration).await?;
-    let saved_clustering_configuration = storage.read_clustering_configuration().await?;
-    let configured_mode = ClusteringMode::try_from(options.clustering())?;
+    let saved = storage.read_clustering_configuration().await?;
+    let requested = parse_clustering_mode(options.clustering())?;
 
-    if let Some(saved_clustering_configuration) = saved_clustering_configuration {
-        match (saved_clustering_configuration.mode(), &configured_mode) {
-            (ClusteringMode::Single, ClusteringMode::Single) => {}
-            (ClusteringMode::Cluster(saved), ClusteringMode::Cluster(configured)) => {
-                ensure!(
-                    saved.my_node_name() == configured.my_node_name(),
-                    "configured node slot {} differs from saved slot {}",
-                    configured.my_node_name().name(),
-                    saved.my_node_name().name(),
-                );
-                // TODO: Validate a configured domain change with all members before saving it.
-                ensure!(
-                    saved.cluster_domain() == configured.cluster_domain(),
-                    "changing the saved cluster domain requires coordination with all members",
-                );
-            }
-            _ => bail!("configured deployment mode differs from saved mode"),
+    match saved {
+        Some(saved) => validate_saved_settings(saved.mode(), &requested),
+        None => {
+            let established = establish_clustering(requested).await?;
+            storage.write_clustering_configuration(&established).await?;
+            Ok(())
         }
-    } else {
-        let cluster_id = match &configured_mode {
-            ClusteringMode::Cluster(membership) if !membership.is_master() => {
-                get_cluster_id_from_master_node(&membership.hostname(NodeName::Master)).await?
-            }
-            ClusteringMode::Single | ClusteringMode::Cluster(_) => Uuid::new_v4(),
-        };
-        let configuration = ClusteringConfiguration::new(cluster_id, configured_mode);
+    }
+}
 
-        // TODO: Agree on the UUID, shared domain and expected slots with all fixed members.
-        ensure!(
-            matches!(configuration.mode(), ClusteringMode::Single),
-            "first clustered startup requires agreement from all members",
-        );
-        storage
-            .write_clustering_configuration(&configuration)
-            .await?;
+fn parse_clustering_mode(options: &ClusteringOptions) -> Result<ClusteringMode> {
+    let mode = options.mode();
+    match (mode.trim(), options.cluster()) {
+        ("single", None) => Ok(ClusteringMode::Single),
+        ("single", Some(_)) => bail!("single mode must not specify a cluster node name or domain"),
+        ("cluster", None) => bail!("cluster mode requires a cluster node name and domain"),
+        ("cluster", Some(cluster)) => {
+            let node = NodeName::parse(cluster.my_node_name().clone())?;
+            let domain = Hostname::parse(cluster.cluster_domain().clone())?;
+            Ok(ClusteringMode::Cluster(ClusterMembership::new(
+                node, domain,
+            )))
+        }
+        _ => bail!("invalid clustering mode {mode:?}. Expected single or cluster"),
+    }
+}
+
+fn validate_saved_settings(saved: &ClusteringMode, requested: &ClusteringMode) -> Result<()> {
+    if saved == requested {
+        return Ok(());
     }
 
-    Ok(())
+    let (ClusteringMode::Cluster(saved), ClusteringMode::Cluster(requested)) = (saved, requested)
+    else {
+        bail!("configured deployment mode differs from saved mode");
+    };
+    ensure!(
+        saved.my_node_name() == requested.my_node_name(),
+        "configured node slot {} differs from saved slot {}",
+        requested.my_node_name().name(),
+        saved.my_node_name().name(),
+    );
+    // TODO: Validate a configured domain change with all members before saving it.
+    bail!("changing the saved cluster domain requires coordination with all members");
+}
+
+async fn establish_clustering(mode: ClusteringMode) -> Result<ClusteringConfiguration> {
+    let cluster_id = match &mode {
+        ClusteringMode::Cluster(membership) if !membership.is_master() => {
+            get_cluster_id_from_master_node(&membership.hostname(NodeName::Master)).await?
+        }
+        ClusteringMode::Single | ClusteringMode::Cluster(_) => Uuid::new_v4(),
+    };
+    Ok(ClusteringConfiguration::new(cluster_id, mode))
 }
 
 async fn get_cluster_id_from_master_node(master_hostname: &str) -> Result<Uuid> {
@@ -83,6 +101,7 @@ mod tests {
     use std::{ffi::OsStr, path::Path};
 
     use super::*;
+    use crate::configuration::{HostnameError, HostnameErrorKind, NodeNameError};
 
     fn options(root: &Path, env: &[(&str, &str)]) -> Options {
         Options::try_parse_from(
@@ -94,6 +113,67 @@ mod tests {
             env.iter().copied(),
         )
         .unwrap()
+    }
+
+    fn mode_from_options(mode: &str, membership: Option<(&str, &str)>) -> Result<ClusteringMode> {
+        let mut env = vec![("TL_CLUSTER_MODE", mode)];
+        if let Some((node, domain)) = membership {
+            env.extend([
+                ("TL_CLUSTER_MY_NODE_NAME", node),
+                ("TL_CLUSTER_DOMAIN", domain),
+            ]);
+        }
+        parse_clustering_mode(options(Path::new("."), &env).clustering())
+    }
+
+    #[test]
+    fn parses_single_and_normalizes_cluster_options() {
+        assert_eq!(
+            mode_from_options(" single ", None).unwrap(),
+            ClusteringMode::Single,
+        );
+        let ClusteringMode::Cluster(membership) =
+            mode_from_options(" cluster ", Some((" replica-2 ", " CLUSTER.EXAMPLE. "))).unwrap()
+        else {
+            panic!("expected cluster membership");
+        };
+        assert_eq!(membership.my_node_name(), &NodeName::Replica2);
+        assert_eq!(membership.cluster_domain().name(), "cluster.example.");
+    }
+
+    #[test]
+    fn rejects_invalid_modes_and_inconsistent_cluster_options() {
+        for (mode, membership, expected) in [
+            (" Single ", None, "invalid clustering mode \" Single \""),
+            ("cluster", None, "cluster mode requires"),
+            (
+                "single",
+                Some(("master", "cluster.example")),
+                "single mode must not specify",
+            ),
+        ] {
+            let error = mode_from_options(mode, membership).unwrap_err();
+            assert!(error.to_string().contains(expected));
+        }
+    }
+
+    #[test]
+    fn preserves_cluster_node_name_and_hostname_errors() {
+        let error = mode_from_options("cluster", Some((" replica-3 ", "cluster.example")))
+            .unwrap_err()
+            .downcast::<NodeNameError>()
+            .unwrap();
+        assert_eq!(error.value(), " replica-3 ");
+
+        let error = mode_from_options("cluster", Some(("master", " bad_name ")))
+            .unwrap_err()
+            .downcast::<HostnameError>()
+            .unwrap();
+        assert_eq!(error.name(), " bad_name ");
+        assert_eq!(
+            error.kind(),
+            HostnameErrorKind::InvalidCharacter { byte_index: 3 },
+        );
     }
 
     #[tokio::test]
@@ -156,28 +236,52 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fresh_cluster_leaves_metadata_unassigned_while_coordination_is_pending() {
+    async fn fresh_master_publishes_a_uuid_and_restart_retains_it() {
         let root = tempfile::tempdir().unwrap();
-        for (node, expected_error) in [
-            ("master", "requires agreement from all members"),
-            (
-                "replica-2",
-                "fetching the cluster UUID from master.db.example.",
-            ),
-        ] {
-            let error = startup_with_options(options(
-                root.path(),
-                &[
-                    ("TL_CLUSTER_MODE", "cluster"),
-                    ("TL_CLUSTER_MY_NODE_NAME", node),
-                    ("TL_CLUSTER_DOMAIN", " DB.EXAMPLE. "),
-                ],
-            ))
+        let metadata = root.path().join("clustering.json");
+        let env = [
+            ("TL_CLUSTER_MODE", "cluster"),
+            ("TL_CLUSTER_MY_NODE_NAME", "master"),
+            ("TL_CLUSTER_DOMAIN", " DB.EXAMPLE. "),
+        ];
+
+        startup_with_options(options(root.path(), &env))
             .await
-            .unwrap_err();
-            assert!(error.to_string().contains(expected_error));
-            assert!(!root.path().join("clustering.json").exists());
-            assert!(!root.path().join("clustering.json.pending").exists());
-        }
+            .unwrap();
+        let published = tokio::fs::read(&metadata).await.unwrap();
+        let configuration: ClusteringConfiguration = serde_json::from_slice(&published).unwrap();
+        let ClusteringMode::Cluster(membership) = configuration.mode() else {
+            panic!("expected cluster membership");
+        };
+        assert_eq!(membership.my_node_name(), &NodeName::Master);
+        assert_eq!(membership.cluster_domain().name(), "db.example.");
+        assert_eq!(configuration.cluster_id().get_version_num(), 4);
+
+        startup_with_options(options(root.path(), &env))
+            .await
+            .unwrap();
+        assert_eq!(tokio::fs::read(&metadata).await.unwrap(), published);
+    }
+
+    #[tokio::test]
+    async fn fresh_replica_leaves_metadata_unassigned_without_the_master_uuid() {
+        let root = tempfile::tempdir().unwrap();
+        let error = startup_with_options(options(
+            root.path(),
+            &[
+                ("TL_CLUSTER_MODE", "cluster"),
+                ("TL_CLUSTER_MY_NODE_NAME", "replica-2"),
+                ("TL_CLUSTER_DOMAIN", " DB.EXAMPLE. "),
+            ],
+        ))
+        .await
+        .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("fetching the cluster UUID from master.db.example.")
+        );
+        assert!(!root.path().join("clustering.json").exists());
+        assert!(!root.path().join("clustering.json.pending").exists());
     }
 }

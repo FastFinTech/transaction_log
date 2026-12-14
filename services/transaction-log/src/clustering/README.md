@@ -12,9 +12,9 @@ Networking, handshakes, replication and readiness are planned.
 | [`StorageProvider`](crate::storage::StorageProvider) | Read and publish established deployment settings and checkpoints. |
 
 [cluster design](https://github.com/FastFinTech/transaction_log/blob/main/CLUSTERING.md)
-records the agreed lifecycle and open questions. [Startup](crate::startup) checks
-local configuration. Establishing a shared cluster UUID and running a coordinated
-session remain planned.
+records the agreed lifecycle and open questions. The master assigns and saves
+the cluster UUID during [startup](crate::startup). Replica UUID lookup and
+coordinated operating sessions remain planned.
 
 ## Behavior and guarantees
 

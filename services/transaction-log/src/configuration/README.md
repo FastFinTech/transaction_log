@@ -15,8 +15,7 @@ currently prints its version and exits.
 | [`StorageOptions`] | Read the configured storage directory. |
 | [`StorageConfiguration`] | Own an absolute path checked to refer to an existing directory. |
 | [`ClusteringConfiguration`] | Hold the required deployment UUID and mode for persistence. |
-| [`ClusteringMode`] | Validate deployment options and represent single-node operation or fixed cluster membership. |
-| [`ClusteringModeError`] | Report invalid mode or membership options and preserve nested validation errors. |
+| [`ClusteringMode`] | Represent single-node operation or fixed cluster membership. |
 | [`ClusterMembership`] | Own the node slot and shared domain and derive peer hostnames. |
 | [`NodeName`] | Represent a fixed cluster slot. |
 | [`Hostname`] | Own a validated, normalized DNS hostname. |
@@ -94,17 +93,12 @@ after validation.
 
 ### Clustering settings
 
-`TryFrom<&ClusteringOptions>` converts operator inputs to [`ClusteringMode`].
-Mode names are `single` and `cluster`, case-sensitive after trimming. Single
-mode rejects cluster options. Cluster mode requires the group and validates
-its local slot and domain through [`NodeName`] and [`Hostname`].
-
 [`ClusteringConfiguration`] requires a `cluster_id` UUID in both modes. A
 cluster also has a validated local node slot and shared DNS domain.
 [`StorageProvider`](crate::storage::StorageProvider) reads and writes this type
-directly. [Startup](crate::startup) checks the validated mode against saved
-settings and assigns a UUID for fresh standalone storage. Establishing and
-confirming a shared cluster UUID requires peer coordination.
+directly. [Startup](crate::startup) interprets [`ClusteringOptions`] and uses
+[`NodeName`] and [`Hostname`] to validate cluster membership fields before
+checking saved settings or establishing an identity.
 
 <details>
 <summary>Design and maintenance notes</summary>
@@ -162,6 +156,5 @@ check that the app's flattened source layout feeds both subsystem inputs. Storag
 tests cover relative resolution, existing empty directories, missing paths,
 and file targets. Independent JSON fixtures check the clustering record in both
 modes. Invalid UUID and membership fixtures exercise the deserialization boundary.
-Mode and membership tests cover option conversion, field parsing, role derivation,
-and peer names. Node-name and hostname tests check parse failures, bounds,
-normalization, and error details.
+Membership tests cover role derivation and peer names. Node-name and hostname
+tests check parse failures, bounds, normalization, and error details.

@@ -10,7 +10,7 @@ prints its version and exits.
 
 | Module | Responsibility |
 | --- | --- |
-| [`startup`] | Check stored deployment settings and establish a standalone deployment identity. |
+| [`startup`] | Check stored deployment settings and establish local deployment identity. |
 | [`configuration`] | Operator options and validated storage and clustering settings. |
 | [`storage`] | Directory layout, file acquisition, discovery, removal and metadata persistence. |
 | [`streams`] | Typed locations, ordered paired appends, recovery and checkpoint advancement. |
@@ -33,9 +33,9 @@ that parses options and assembles an application configuration.
 [`configuration::Options`] can parse CLI arguments, environment variables and
 a caller-supplied document. [`storage::StorageProvider`] reads and writes
 established [`configuration::ClusteringConfiguration`] records and stream
-checkpoints. [`startup`] uses these APIs to check stored settings and establish
-fresh standalone deployments. The executable still needs integration with startup,
-cluster enrollment and stream recovery.
+checkpoints. [`startup`] uses these APIs to check stored settings and assign a
+UUID to fresh standalone and master deployments. Replica UUID lookup, stream
+recovery during startup and executable integration remain planned.
 
 The planned writer protocol grants a connected application write access to
 selected streams and reports their advancing checkpoints once per second. It

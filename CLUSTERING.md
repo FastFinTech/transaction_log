@@ -25,11 +25,12 @@ If the master fails, commands remain unavailable until the same logical master
 recovers. Deployment may replace its process while preserving storage and identity.
 
 `ClusteringConfiguration` carries the permanent UUID and deployment settings in
-either mode. Startup preserves the saved UUID and assigns one when establishing
-standalone storage. For cluster establishment, the master proposes the shared
-UUID and each replica obtains it through the planned identity exchange. The
-configured domain supplies the routing namespace. Changing the domain requires
-coordinated validation, which remains planned.
+either mode. Startup preserves the saved UUID and generates one for fresh
+standalone or master storage. The master assigns the authoritative cluster UUID
+and saves it with its local settings. Each fresh replica obtains that UUID
+from the master through the planned identity exchange and saves it with its own
+settings. The configured domain supplies the routing namespace. Changing the
+domain requires coordinated validation, which remains planned.
 Persisted member/storage identities must prevent replacement or empty storage from
 silently substituting for an initialized member. Exactly two processes claiming
 replica slots do not prove a safe recovery. Enrollment, storage
@@ -70,16 +71,14 @@ publication and pod startup ordering belong to deployment design.
 
 ## Coordinated operating sessions
 
-During startup, accept clustering connections and perform
-recovery/resynchronization. Storage provider construction may initialize stream
-directories before startup loads the saved settings. Startup may publish
-permanent clustered configuration only after all members establish the cluster
-and agree. Failed first connection or settings attempts must leave the cluster
-identity unassigned so settings can be corrected. See the
-[startup configuration step](services/transaction-log/src/startup/README.md) for
-the current behavior and outstanding coordination work.
-Do not admit command handlers until all three fixed members are connected and
-their durable histories reconciled. Open sockets alone are insufficient readiness.
+Each node can save its local configuration as soon as it has the cluster UUID.
+A failed first UUID lookup leaves the replica unassigned. Storage provider
+construction may initialize stream directories before startup loads the saved
+settings. See the [startup configuration step](services/transaction-log/src/startup/README.md).
+
+Accept clustering connections and reconcile durable histories before admitting
+command handlers. Readiness requires all three fixed members to be connected
+and their histories reconciled.
 Recovery must preserve saved data even if the master lacks records retained by
 replicas; a restart cannot simply declare the master's log authoritative. The
 transaction log is the writer application's source of truth. After a service

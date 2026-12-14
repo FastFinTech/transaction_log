@@ -105,9 +105,10 @@ owns construction and output completion.
   responsibilities; the latter need the layer that owns the relevant stream state.
 - Keep source parsing in `configuration::Options`. Have startup obtain each
   subsystem's input through a read-only accessor and call `TryFrom` when the
-  options supply the full typed configuration. Each typed configuration owns
-  static validation of its values.
-  Persisted-settings checks belong to a later startup step.
+  options supply the full typed configuration, as with `StorageConfiguration`.
+  Startup owns clustering mode selection, persisted-settings checks, and
+  identity establishment. Typed node names and hostnames validate their own
+  values.
 - Prefer concrete callbacks and generic static dispatch to boxed callbacks, queued
   trait objects or custom serializer traits when those abstractions add no needed
   capability. Use constructor-selected types when mutually exclusive APIs should

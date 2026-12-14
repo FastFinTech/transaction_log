@@ -3,8 +3,6 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use super::ClusteringOptions;
-
 /// The deployment mode recorded in established clustering settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -13,44 +11,6 @@ pub enum ClusteringMode {
     Single,
     /// Fixed three-node deployment with this node's slot and the shared domain.
     Cluster(ClusterMembership),
-}
-
-impl TryFrom<&ClusteringOptions> for ClusteringMode {
-    type Error = ClusteringModeError;
-
-    fn try_from(options: &ClusteringOptions) -> Result<Self, Self::Error> {
-        match (options.mode().trim(), options.cluster()) {
-            ("single", None) => Ok(Self::Single),
-            ("single", Some(_)) => Err(ClusteringModeError::UnexpectedClusterOptions),
-            ("cluster", None) => Err(ClusteringModeError::MissingClusterOptions),
-            ("cluster", Some(cluster)) => {
-                let node = NodeName::parse(cluster.my_node_name().clone())?;
-                let domain = Hostname::parse(cluster.cluster_domain().clone())?;
-                Ok(Self::Cluster(ClusterMembership::new(node, domain)))
-            }
-            _ => Err(ClusteringModeError::InvalidMode(options.mode().clone())),
-        }
-    }
-}
-
-/// Failure to validate clustering options for the current invocation.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum ClusteringModeError {
-    /// Mode must be `single` or `cluster` after trimming.
-    #[error("invalid clustering mode {0:?}. Expected single or cluster")]
-    InvalidMode(String),
-    /// Single-node mode forbids cluster-specific settings.
-    #[error("single mode must not specify a cluster node name or domain")]
-    UnexpectedClusterOptions,
-    /// Cluster mode requires a local node slot and shared domain.
-    #[error("cluster mode requires a cluster node name and domain")]
-    MissingClusterOptions,
-    /// The supplied node name does not identify a fixed slot.
-    #[error(transparent)]
-    NodeName(#[from] NodeNameError),
-    /// The supplied domain is not a valid hostname.
-    #[error(transparent)]
-    Hostname(#[from] HostnameError),
 }
 
 /// Established deployment settings for the persisted configuration record.
@@ -322,76 +282,12 @@ pub enum HostnameErrorKind {
 
 #[cfg(test)]
 mod tests {
-    use conf::Conf;
     use serde_json::json;
 
     use super::*;
-    use crate::configuration::Options;
     use HostnameErrorKind::*;
 
     const UUID: &str = "12345678-9abc-def0-1234-56789abcdef0";
-
-    fn mode_from_options(
-        mode: &str,
-        membership: Option<(&str, &str)>,
-    ) -> Result<ClusteringMode, ClusteringModeError> {
-        let mut args = vec!["test", "--cluster-mode", mode];
-        if let Some((node, domain)) = membership {
-            args.extend(["--cluster-my-node-name", node, "--cluster-domain", domain]);
-        }
-        let options = Options::try_parse_from(args, [] as [(&str, &str); 0]).unwrap();
-        ClusteringMode::try_from(options.clustering())
-    }
-
-    #[test]
-    fn converts_single_and_normalizes_cluster_options() {
-        assert_eq!(
-            mode_from_options(" single ", None),
-            Ok(ClusteringMode::Single)
-        );
-        let ClusteringMode::Cluster(membership) =
-            mode_from_options(" cluster ", Some((" replica-2 ", " CLUSTER.EXAMPLE. "))).unwrap()
-        else {
-            panic!("expected cluster membership");
-        };
-
-        assert_eq!(membership.my_node_name(), &NodeName::Replica2);
-        assert_eq!(membership.cluster_domain().name(), "cluster.example.");
-    }
-
-    #[test]
-    fn rejects_invalid_modes_and_inconsistent_cluster_options() {
-        assert_eq!(
-            mode_from_options(" Single ", None),
-            Err(ClusteringModeError::InvalidMode(" Single ".into())),
-        );
-        assert_eq!(
-            mode_from_options("cluster", None),
-            Err(ClusteringModeError::MissingClusterOptions),
-        );
-        assert_eq!(
-            mode_from_options("single", Some(("master", "cluster.example"))),
-            Err(ClusteringModeError::UnexpectedClusterOptions),
-        );
-    }
-
-    #[test]
-    fn preserves_cluster_node_name_and_hostname_errors() {
-        let Err(ClusteringModeError::NodeName(error)) =
-            mode_from_options("cluster", Some((" replica-3 ", "cluster.example")))
-        else {
-            panic!("expected a node name error");
-        };
-        assert_eq!(error.value(), " replica-3 ");
-
-        let Err(ClusteringModeError::Hostname(error)) =
-            mode_from_options("cluster", Some(("master", " bad_name ")))
-        else {
-            panic!("expected a hostname error");
-        };
-        assert_eq!(error.name(), " bad_name ");
-        assert_eq!(error.kind(), InvalidCharacter { byte_index: 3 });
-    }
 
     #[test]
     fn matches_persisted_fixtures_in_both_modes() {

@@ -28,7 +28,7 @@ pub struct StorageOptions {
     storage_directory: PathBuf,
 }
 
-/// Deployment options awaiting validation by the clustering subsystem.
+/// Deployment options awaiting validation during startup.
 #[derive(Debug, Clone, PartialEq, Eq, Getters, Conf)]
 #[getset(get = "pub")]
 #[conf(serde)]
@@ -41,7 +41,7 @@ pub struct ClusteringOptions {
     cluster: Option<ClusterOptions>,
 }
 
-/// Complete cluster options awaiting validation by the clustering subsystem.
+/// Complete cluster options awaiting validation during startup.
 #[derive(Debug, Clone, PartialEq, Eq, Getters, Conf)]
 #[getset(get = "pub")]
 #[conf(serde)]
