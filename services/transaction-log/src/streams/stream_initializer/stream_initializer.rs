@@ -281,7 +281,7 @@ mod tests {
         },
         streams::{
             IndexFileValidationError, IndexedLogValidationError, LogFileId, LogFileNumber,
-            LogFilePosition, LogFileValidationError, RecordEndLocation, StreamCheckpoint,
+            LogFileOffset, LogFileValidationError, RecordEndLocation, StreamCheckpoint,
         },
     };
 
@@ -356,13 +356,13 @@ mod tests {
 
     #[tokio::test]
     async fn load_checkpoint_loads_literal_metadata_without_requiring_log_files() {
-        for (sequence, position) in [(0, 16), (100_001, 35)] {
+        for (sequence, offset) in [(0, 16), (100_001, 35)] {
             let test_stream = storage_fixture().await;
             let provider = test_stream.provider();
             let stream_id = test_stream.stream_id();
             let path = provider.checkpoint_file_path(stream_id);
             let json = format!(
-                r#"{{"end":{{"record_id":{{"stream_id":{stream_id},"sequence_number":{sequence}}},"position":{position}}}}}"#
+                r#"{{"end":{{"record_id":{{"stream_id":{stream_id},"sequence_number":{sequence}}},"offset":{offset}}}}}"#
             );
             fs::write(&path, &json).unwrap();
             let mut state = InitializationState::new(stream_id, provider);
@@ -373,7 +373,7 @@ mod tests {
                 state.checkpoint,
                 Some(StreamCheckpoint::new(RecordEndLocation::new(
                     RecordId::new(stream_id, SequenceNumber::new(sequence)),
-                    LogFilePosition::new(position),
+                    LogFileOffset::new(offset),
                 ))),
             );
             assert_eq!(fs::read_to_string(&path).unwrap(), json);
@@ -390,14 +390,14 @@ mod tests {
         let path = provider.checkpoint_file_path(stream_id);
         let other_stream_id = other_test_stream.stream_id();
         let json = format!(
-            r#"{{"end":{{"record_id":{{"stream_id":{other_stream_id},"sequence_number":0}},"position":16}}}}"#
+            r#"{{"end":{{"record_id":{{"stream_id":{other_stream_id},"sequence_number":0}},"offset":16}}}}"#
         );
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, &json).unwrap();
         let mut state = InitializationState::new(stream_id, provider);
         let previous = Some(StreamCheckpoint::new(RecordEndLocation::new(
             RecordId::new(stream_id, SequenceNumber::new(0)),
-            LogFilePosition::new(16),
+            LogFileOffset::new(16),
         )));
         state.checkpoint = previous;
 
@@ -425,7 +425,7 @@ mod tests {
         let mut state = InitializationState::new(stream_id, provider);
         let previous = Some(StreamCheckpoint::new(RecordEndLocation::new(
             RecordId::new(stream_id, SequenceNumber::new(0)),
-            LogFilePosition::new(16),
+            LogFileOffset::new(16),
         )));
         state.checkpoint = previous;
 
@@ -449,7 +449,7 @@ mod tests {
         let mut state = InitializationState::new(stream_id, provider);
         let previous = Some(StreamCheckpoint::new(RecordEndLocation::new(
             RecordId::new(stream_id, SequenceNumber::new(0)),
-            LogFilePosition::new(16),
+            LogFileOffset::new(16),
         )));
         state.checkpoint = previous;
 
@@ -540,7 +540,7 @@ mod tests {
             fs::write(&path, b"").unwrap();
             let checkpoint = StreamCheckpoint::new(RecordEndLocation::new(
                 RecordId::new(stream_id, SequenceNumber::new(200_000)),
-                LogFilePosition::new(16),
+                LogFileOffset::new(16),
             ));
             let mut state = InitializationState::new(stream_id, provider);
             state.checkpoint = Some(checkpoint);
@@ -568,7 +568,7 @@ mod tests {
                 LogFileId::new(stream_id, LogFileNumber::new(checkpoint_number).unwrap());
             let checkpoint = StreamCheckpoint::new(RecordEndLocation::new(
                 checkpoint_file.first_record_id(),
-                LogFilePosition::new(16),
+                LogFileOffset::new(16),
             ));
             if let Some(number) = maximum_number {
                 let path = provider.log_file_path(LogFileId::new(
@@ -681,7 +681,7 @@ mod tests {
             let end = (!log.is_empty()).then(|| {
                 RecordEndLocation::new(
                     file_id(stream_id, 0).first_record_id(),
-                    LogFilePosition::new(16),
+                    LogFileOffset::new(16),
                 )
             });
             assert_eq!(state.recovered_end, end);
@@ -691,8 +691,7 @@ mod tests {
             assert_eq!(pair.end(), end);
             assert_eq!(
                 pair.log.stream_position().await.unwrap(),
-                end.map_or(LogFilePosition::START, |end| end.position())
-                    .get()
+                end.map_or(LogFileOffset::START, |end| end.offset()).get()
             );
             assert_eq!(
                 pair.index.stream_position().await.unwrap(),
@@ -749,12 +748,12 @@ mod tests {
             let expected_end = if tail.as_ref().is_some_and(|bytes| !bytes.is_empty()) {
                 RecordEndLocation::new(
                     file_id(stream_id, 2).first_record_id(),
-                    LogFilePosition::new(16),
+                    LogFileOffset::new(16),
                 )
             } else {
                 RecordEndLocation::new(
                     file_id(stream_id, 1).last_record_id(),
-                    LogFilePosition::new(1_600_000),
+                    LogFileOffset::new(1_600_000),
                 )
             };
             assert_eq!(state.recovered_end, Some(expected_end));
@@ -800,14 +799,14 @@ mod tests {
         );
         let trusted = RecordEndLocation::new(
             file_id(stream_id, 0).first_record_id(),
-            LogFilePosition::new(16),
+            LogFileOffset::new(16),
         );
         let checkpoint_bytes = store_checkpoint(storage, trusted);
         let mut state = validation_state(stream_id, storage).await;
 
         state.validate_files().await.unwrap();
 
-        let expected = RecordEndLocation::new(trusted.record_id().next(), LogFilePosition::new(35));
+        let expected = RecordEndLocation::new(trusted.record_id().next(), LogFileOffset::new(35));
         assert_eq!(state.recovered_end, Some(expected));
         assert_eq!(state.active_pair.as_ref().unwrap().end(), Some(expected));
         assert_eq!(state.checkpoint.unwrap().end(), trusted);
@@ -845,7 +844,7 @@ mod tests {
         );
         let trusted = RecordEndLocation::new(
             file_id(stream_id, 1).last_record_id(),
-            LogFilePosition::new(1_600_000),
+            LogFileOffset::new(1_600_000),
         );
         let checkpoint_bytes = store_checkpoint(storage, trusted);
         let next_log = encoded_records(file_id(stream_id, 2), 0..1).await;
@@ -858,7 +857,7 @@ mod tests {
             state.recovered_end,
             Some(RecordEndLocation::new(
                 file_id(stream_id, 2).first_record_id(),
-                LogFilePosition::new(16)
+                LogFileOffset::new(16)
             ))
         );
         assert_eq!(
@@ -919,7 +918,7 @@ mod tests {
                 state.recovered_end,
                 (gap == file_id(stream_id, 1)).then(|| RecordEndLocation::new(
                     file_id(stream_id, 0).last_record_id(),
-                    LogFilePosition::new(1_600_000)
+                    LogFileOffset::new(1_600_000)
                 ))
             );
             assert!(!storage.log_file_path(gap).exists());
@@ -951,7 +950,7 @@ mod tests {
         .unwrap();
         let trusted = RecordEndLocation::new(
             file_id(stream_id, 1).first_record_id(),
-            LogFilePosition::new(16),
+            LogFileOffset::new(16),
         );
         let checkpoint_bytes = store_checkpoint(storage, trusted);
         let mut state = validation_state(stream_id, storage).await;
@@ -989,7 +988,7 @@ mod tests {
             store_pair(storage, file_id(stream_id, 1), b"future log", None);
             let trusted = RecordEndLocation::new(
                 file_id(stream_id, 0).first_record_id(),
-                LogFilePosition::new(if invalid_log { 17 } else { 16 }),
+                LogFileOffset::new(if invalid_log { 17 } else { 16 }),
             );
             let checkpoint_bytes = store_checkpoint(storage, trusted);
             let mut state = validation_state(stream_id, storage).await;
@@ -1043,7 +1042,7 @@ mod tests {
             state.recovered_end,
             Some(RecordEndLocation::new(
                 file_id(stream_id, 0).last_record_id(),
-                LogFilePosition::new(1_600_000)
+                LogFileOffset::new(1_600_000)
             ))
         );
         assert_eq!(state.first_file_to_remove, None);
@@ -1106,7 +1105,7 @@ mod tests {
             state.recovered_end,
             Some(RecordEndLocation::new(
                 file_id(stream_id, 0).first_record_id(),
-                LogFilePosition::new(16)
+                LogFileOffset::new(16)
             ))
         );
         assert!(!storage.checkpoint_file_path(state.stream_id).exists());
@@ -1127,7 +1126,7 @@ mod tests {
         let active = file_id(stream_id, 999);
         let active_log = encoded_records(active, 0..1).await;
         store_pair(storage, active, &active_log, Some(&16_u64.to_le_bytes()));
-        let trusted = RecordEndLocation::new(active.first_record_id(), LogFilePosition::new(16));
+        let trusted = RecordEndLocation::new(active.first_record_id(), LogFileOffset::new(16));
         let checkpoint_bytes = store_checkpoint(storage, trusted);
         // Cross a range-directory boundary; include log-only, index-only and absent pairs.
         store_pair(storage, file_id(stream_id, 1000), b"log only", None);
@@ -1246,7 +1245,7 @@ mod tests {
             state.recovered_end,
             Some(RecordEndLocation::new(
                 file_id(stream_id, 0).last_record_id(),
-                LogFilePosition::new(1_600_000)
+                LogFileOffset::new(1_600_000)
             ))
         );
         assert!(state.active_pair.is_none());
@@ -1268,7 +1267,7 @@ mod tests {
             );
             let trusted = RecordEndLocation::new(
                 file_id(stream_id, 0).first_record_id(),
-                LogFilePosition::new(16),
+                LogFileOffset::new(16),
             );
             let checkpoint_bytes = store_checkpoint(storage, trusted);
             for number in 1..=3 {
@@ -1403,7 +1402,7 @@ mod tests {
             state.validate_files().await.unwrap();
             state.remove_later_files().await.unwrap();
             let expected_end = has_records.then(|| {
-                RecordEndLocation::new(active_id.first_record_id(), LogFilePosition::new(16))
+                RecordEndLocation::new(active_id.first_record_id(), LogFileOffset::new(16))
             });
             let index_bytes = if has_records {
                 16_u64.to_le_bytes().to_vec()
@@ -1452,10 +1451,8 @@ mod tests {
                 .flat_map(|count| (count * 16).to_le_bytes())
                 .collect();
             store_pair(storage, complete_id, &log_bytes, Some(&index_bytes));
-            let trusted = RecordEndLocation::new(
-                complete_id.last_record_id(),
-                LogFilePosition::new(1_600_000),
-            );
+            let trusted =
+                RecordEndLocation::new(complete_id.last_record_id(), LogFileOffset::new(1_600_000));
             let checkpoint_bytes = store_checkpoint(storage, trusted);
             let active_id = complete_id.next();
             let maximum = if has_gap {
@@ -1575,7 +1572,7 @@ mod tests {
                 accepted_log.extend(record_fixture(stream_id, SECOND));
                 store_checkpoint(
                     storage,
-                    RecordEndLocation::new(id.first_record_id(), LogFilePosition::new(16)),
+                    RecordEndLocation::new(id.first_record_id(), LogFileOffset::new(16)),
                 );
             }
             let mut corrupt_log = accepted_log.clone();
@@ -1589,7 +1586,7 @@ mod tests {
             store_pair(storage, id.next(), b"discard", Some(b"discard"));
             let end = RecordEndLocation::new(
                 RecordId::new(stream_id, SequenceNumber::new(u64::from(has_checkpoint))),
-                LogFilePosition::new(if has_checkpoint { 35 } else { 16 }),
+                LogFileOffset::new(if has_checkpoint { 35 } else { 16 }),
             );
             let expected_index: Vec<u8> = if has_checkpoint {
                 vec![16_u64, 35]
@@ -1608,7 +1605,7 @@ mod tests {
             assert_eq!(initialized.end(), Some(end));
             assert_eq!(
                 initialized.log.stream_position().await.unwrap(),
-                end.position().get()
+                end.offset().get()
             );
             assert_eq!(
                 initialized.index.stream_position().await.unwrap(),
@@ -1640,7 +1637,7 @@ mod tests {
         let storage = fixture.provider();
         let stream_id = fixture.stream_id();
         let id = LogFileId::first(stream_id);
-        let end = RecordEndLocation::new(id.first_record_id(), LogFilePosition::new(16));
+        let end = RecordEndLocation::new(id.first_record_id(), LogFileOffset::new(16));
         store_pair(
             storage,
             id,
@@ -1676,7 +1673,7 @@ mod tests {
             store_pair(storage, complete, &log, Some(&16_u64.to_le_bytes()));
             store_checkpoint(
                 storage,
-                RecordEndLocation::new(complete.first_record_id(), LogFilePosition::new(16)),
+                RecordEndLocation::new(complete.first_record_id(), LogFileOffset::new(16)),
             );
             let active = complete.next();
             match successor {
@@ -1688,7 +1685,7 @@ mod tests {
                 _ => {}
             }
             let end =
-                RecordEndLocation::new(complete.last_record_id(), LogFilePosition::new(1_600_000));
+                RecordEndLocation::new(complete.last_record_id(), LogFileOffset::new(1_600_000));
 
             let mut initialized = StreamInitializer::initialize(stream_id, storage)
                 .await
@@ -1721,7 +1718,7 @@ mod tests {
             store_pair(storage, complete, &log, Some(&16_u64.to_le_bytes()));
             let original = store_checkpoint(
                 storage,
-                RecordEndLocation::new(complete.first_record_id(), LogFilePosition::new(16)),
+                RecordEndLocation::new(complete.first_record_id(), LogFileOffset::new(16)),
             );
             let active = complete.next();
             let checkpoint_path = storage.checkpoint_file_path(stream_id);
@@ -1747,7 +1744,7 @@ mod tests {
             } else {
                 let end = RecordEndLocation::new(
                     complete.last_record_id(),
-                    LogFilePosition::new(1_600_000),
+                    LogFileOffset::new(1_600_000),
                 );
                 assert_eq!(
                     storage.read_checkpoint(stream_id).await.unwrap(),
@@ -1770,7 +1767,7 @@ mod tests {
         store_pair(storage, id, &log, Some(&16_u64.to_le_bytes()));
         let original = store_checkpoint(
             storage,
-            RecordEndLocation::new(id.first_record_id(), LogFilePosition::new(16)),
+            RecordEndLocation::new(id.first_record_id(), LogFileOffset::new(16)),
         );
         let blocked_path = storage.log_file_path(id.next());
         fs::create_dir(&blocked_path).unwrap();

@@ -154,12 +154,12 @@ by later operations. The source record's borrow ends immediately after the appen
 
 **One endpoint for both outputs.** For an existing buffered prefix, the previous
 end's `next_record_start()` supplies the next byte start. For an empty pair, the
-first assigned ID begins at `LogFilePosition::START`. After identity validation,
+first assigned ID begins at `LogFileOffset::START`. After identity validation,
 `start.to_end(record.length())` computes the accepted endpoint once. Its typed
-position supplies the index entry; the same endpoint becomes buffered progress
+offset supplies the index entry; the same endpoint becomes buffered progress
 and the outcome after both appends succeed. Only the index encoder extracts a
 raw `u64` for the existing eight-byte format. There is no second offset calculation
-or stored raw position that could disagree.
+or stored raw offset that could disagree.
 
 The general next-start helper retains its rollover calculation even though the
 full-file guard prevents this writer from crossing files. The separately cached

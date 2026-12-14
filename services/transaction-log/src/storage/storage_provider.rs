@@ -1721,7 +1721,7 @@ mod checkpoint_tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         // Keep the independent boundary-value fixture unchanged. Storage parses
         // metadata; matching its stream to the requested path is the initializer's job.
-        let json = r#"{"end":{"record_id":{"stream_id":4095,"sequence_number":18446744073709551615},"position":3382654560}}"#;
+        let json = r#"{"end":{"record_id":{"stream_id":4095,"sequence_number":18446744073709551615},"offset":3382654560}}"#;
         let mut bytes = json.as_bytes().to_vec();
         bytes.resize(4096, b' ');
         fs::write(&path, &bytes).unwrap();
@@ -1731,7 +1731,7 @@ mod checkpoint_tests {
             checkpoint.end().record_id().sequence_number().get(),
             u64::MAX
         );
-        assert_eq!(checkpoint.end().position().get(), 3_382_654_560);
+        assert_eq!(checkpoint.end().offset().get(), 3_382_654_560);
         bytes.push(b' ');
         fs::write(&path, &bytes).unwrap();
         assert!(matches!(provider.read_checkpoint(stream_id).await,
@@ -1751,7 +1751,7 @@ mod checkpoint_tests {
             "",
             "{}",
             "null",
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":16}} trailing"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":16}} trailing"#,
         ] {
             fs::write(&path, json).unwrap();
             assert!(matches!(provider.read_checkpoint(stream_id).await,
@@ -1772,10 +1772,10 @@ mod checkpoint_tests {
         let path = provider.checkpoint_file_path(stream_id);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let first_json = format!(
-            r#"{{"end":{{"record_id":{{"stream_id":{stream_id},"sequence_number":0}},"position":16}}}}"#
+            r#"{{"end":{{"record_id":{{"stream_id":{stream_id},"sequence_number":0}},"offset":16}}}}"#
         );
         let next_json = format!(
-            r#"{{"end":{{"record_id":{{"stream_id":{stream_id},"sequence_number":1}},"position":32}}}}"#
+            r#"{{"end":{{"record_id":{{"stream_id":{stream_id},"sequence_number":1}},"offset":32}}}}"#
         );
         let first: StreamCheckpoint = serde_json::from_str(&first_json).unwrap();
         let next: StreamCheckpoint = serde_json::from_str(&next_json).unwrap();
@@ -1811,7 +1811,7 @@ mod checkpoint_tests {
             .await
             .unwrap();
         let checkpoint: StreamCheckpoint = serde_json::from_str(
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":16}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":16}}"#,
         )
         .unwrap();
         let path = provider.checkpoint_file_path(StreamId::MIN);
@@ -1830,7 +1830,7 @@ mod checkpoint_tests {
         let provider = test_stream.provider();
         let stream_id = test_stream.stream_id();
         let json = format!(
-            r#"{{"end":{{"record_id":{{"stream_id":{stream_id},"sequence_number":7}},"position":128}}}}"#
+            r#"{{"end":{{"record_id":{{"stream_id":{stream_id},"sequence_number":7}},"offset":128}}}}"#
         );
         let checkpoint: StreamCheckpoint = serde_json::from_str(&json).unwrap();
         let path = provider.checkpoint_file_path(stream_id);

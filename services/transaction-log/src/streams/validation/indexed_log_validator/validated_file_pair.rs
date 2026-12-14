@@ -19,7 +19,7 @@ pub enum ValidatedFilePair {
     Partial {
         /// Last accepted record, or `None` when no record remains in this file.
         end: Option<RecordEndLocation>,
-        /// Recovered log, positioned at `end.position()` or zero for an empty file.
+        /// Recovered log, positioned at `end.offset()` or zero for an empty file.
         log: File,
         /// Recovered index, positioned immediately after its last complete entry.
         index: File,

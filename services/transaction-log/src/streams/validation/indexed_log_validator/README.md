@@ -78,7 +78,7 @@ runs the initializer in parallel across streams.
 | `last_trusted` | An endpoint in this file certified by prior validation and synchronization of both files, or `None` to start at this file's first assigned record. |
 
 The trusted log boundary must have a plausible extent, and its index entry must
-contain the certified log position. Earlier bytes and entries remain trusted.
+contain the certified log offset. Earlier bytes and entries remain trusted.
 A checkpoint from a preceding file cannot be passed here. Starting with `None`
 works for nonzero file numbers as well as file zero.
 
@@ -98,7 +98,7 @@ trusted prefix.
 The log never derives trust by inspecting the index. Prior checkpoint certification
 permits both validators to skip the earlier prefix, while their boundary checks
 reject supplied metadata that no longer agrees with the files. The combined
-operation passes the typed `&[LogFilePosition]` directly between them without a
+operation passes the typed `&[LogFileOffset]` directly between them without a
 conversion or copied vector.
 
 </details>
@@ -142,11 +142,11 @@ has no directory-durability guarantee here. These details belong to the provider
 [file-acquisition contract](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/storage/README.md#file-acquisition-for-validation-and-repair);
 file data still requires the subsequent validation and synchronization steps.
 
-**Two cursor domains.** The log seek uses the accepted `LogFilePosition`, or
-`LogFilePosition::START` for an empty file, extracting its raw value only at the
+**Two cursor domains.** The log seek uses the accepted `LogFileOffset`, or
+`LogFileOffset::START` for an empty file, extracting its raw value only at the
 seek. The index seek uses the file-local accepted count multiplied by the shared
-index entry width. That address is a `u64` byte count in the index, not a position
-in the log. Explicit seeks remove any dependence on reader read-ahead or lower
+index entry width. That address is a `u64` byte count relative to the index start.
+Explicit seeks remove any dependence on reader read-ahead or lower
 validators' final cursor positions.
 
 Fullness comes from the returned record's assigned position within its file,

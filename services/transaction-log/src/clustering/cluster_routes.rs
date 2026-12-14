@@ -123,7 +123,7 @@ mod tests {
     use crate::{
         storage::test_support::storage_configuration,
         streams::{
-            LogFileId, LogFilePosition, RECORDS_PER_FILE, RecordEndLocation, StreamCheckpoint,
+            LogFileId, LogFileOffset, RECORDS_PER_FILE, RecordEndLocation, StreamCheckpoint,
         },
     };
 
@@ -139,8 +139,9 @@ mod tests {
         );
         let cluster_id = Uuid::parse_str("12345678-9abc-def0-1234-56789abcdef0").unwrap();
         let first =
-            json!({"end": {"record_id": {"stream_id": 7, "sequence_number": 0}, "position": 16}});
-        let last = json!({"end": {"record_id": {"stream_id": 4095, "sequence_number": 9}, "position": 160}});
+            json!({"end": {"record_id": {"stream_id": 7, "sequence_number": 0}, "offset": 16}});
+        let last =
+            json!({"end": {"record_id": {"stream_id": 4095, "sequence_number": 9}, "offset": 160}});
         for (stream_id, checkpoint) in [(StreamId::MAX, &last), (StreamId::new(7).unwrap(), &first)]
         {
             tokio::fs::write(
@@ -233,7 +234,7 @@ mod tests {
         storage
             .write_checkpoint(&StreamCheckpoint::new(RecordEndLocation::new(
                 second_file.first_record_id(),
-                LogFilePosition::new(19),
+                LogFileOffset::new(19),
             )))
             .await
             .unwrap();

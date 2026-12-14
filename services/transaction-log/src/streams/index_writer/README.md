@@ -1,6 +1,6 @@
 # Index writer
 
-Buffer record end positions synchronously, then send, flush and synchronize an
+Buffer record end offsets synchronously, then send, flush and synchronize an
 owned index file. The same writer supports normal indexed appends and rebuilding
 an index during recovery.
 
@@ -11,7 +11,7 @@ an index during recovery.
 | [`IndexWriter`] | Own the file and pending batch, encode dense index entries, and track output failures. |
 | [`IndexWriteError`] | Preserve file I/O failures and reject reuse after incomplete output. |
 
-Entries use [`LogFilePosition`](crate::streams::LogFilePosition) from the
+Entries use [`LogFileOffset`](crate::streams::LogFileOffset) from the
 [`location`](crate::streams::location) module. The
 [`indexed log writer`](crate::streams::IndexedLogWriter) coordinates output with
 the log; the [`index validator`](crate::streams::IndexFileValidator) uses this
@@ -24,7 +24,7 @@ the three output stages. The corresponding log data must finish flushing before
 these index bytes are sent:
 
 ```rust
-use transaction_log::streams::{IndexWriter, LogFilePosition};
+use transaction_log::streams::{IndexWriter, LogFileOffset};
 
 # #[tokio::main(flavor = "current_thread")]
 # async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -32,8 +32,8 @@ use transaction_log::streams::{IndexWriter, LogFilePosition};
 # let path = directory.path().join("example.idx");
 # let file = tokio::fs::File::create(&path).await?;
 let mut writer = IndexWriter::new(file);
-writer.write(LogFilePosition::new(16))?; // First record ends at log byte 16.
-writer.write(LogFilePosition::new(35))?; // Second record ends at log byte 35.
+writer.write(LogFileOffset::new(16))?; // First record ends at log byte 16.
+writer.write(LogFileOffset::new(35))?; // Second record ends at log byte 35.
 
 writer.flush_buffer().await?; // Send the buffered entries.
 writer.flush().await?;        // Wait for the file's pending writes to finish.
@@ -84,13 +84,13 @@ exclusive byte end in the log, including its CRC trailer.
 | Format property | Contract |
 | --- | --- |
 | Entry order | Record sequence order within the paired file. |
-| Entry value | A `LogFilePosition`, distinct from a record length or an index-file address. |
+| Entry value | A `LogFileOffset`, distinct from a record length or an index-file address. |
 | Framing | Consecutive entries with no header, padding, record IDs or collection-length prefix. |
 | Initial boundary | Log byte zero is implicit; there is no initial-zero entry. |
 | Complete ordinary index | 100,000 entries occupying 800,000 bytes. |
 | Partial or empty index | Only the actual prefix's entries; an empty index has no entries. |
 
-`write` encodes the supplied position without checking it against the log. The
+`write` encodes the supplied offset without checking it against the log. The
 caller establishes correct record identities, consecutive order, increasing
 ends and entry count. An index entry alone proves neither record validity nor
 durability; a missing entry can mean the index is behind the log.
@@ -100,15 +100,15 @@ durability; a missing entry can mean the index is behind the log.
 
 **Direct lookup.** The paired `LogFileId` comes from the storage path, and an
 entry's ordinal supplies its record sequence. Storing either identity in every
-entry would be redundant. Its position and ordinal fully describe an entry, so
+entry would be redundant. Its offset and ordinal fully describe an entry, so
 no separate entry or collection model is needed. For a record belonging to the
 requested file:
 
 ```text
 n = record.sequence_number - log_file_id.first_record_id().sequence_number
 index_entry_byte_position = n * 8
-record_start = 0 if n == 0, otherwise end_positions[n - 1]
-record_end = end_positions[n]
+record_start = 0 if n == 0, otherwise end_offsets[n - 1]
+record_end = end_offsets[n]
 record_byte_range = record_start..record_end
 ```
 
@@ -120,14 +120,14 @@ terminal entry or log-file metadata lookup is needed to obtain that boundary
 from a valid complete index.
 
 The shared `INDEX_ENTRY_LEN` constant owns the eight-byte width. Encoding uses
-`LogFilePosition::get().to_le_bytes()` explicitly; neither a Rust vector's native
+`LogFileOffset::get().to_le_bytes()` explicitly; neither a Rust vector's native
 representation nor checkpoint JSON defines these file bytes. The full index is
 about 781.25 KiB. Its offsets need `u64` because 100,000 maximum-size records occupy
 6,553,500,000 log bytes, exceeding `u32`. The final numeric sequence range has
 51,616 possible records; exhaustion remains operationally unreachable under the
 repository's policy and introduces no special writer behavior.
 
-**Validity belongs with the log.** The position type accepts every `u64`. A lower
+**Validity belongs with the log.** The offset type accepts every `u64`. A lower
 writer that knows neither record IDs nor log contents cannot establish agreement
 with records by checking raw offsets alone. The indexed writer supplies ends of
 accepted records and enforces sequence/count policy. Keeping that responsibility
@@ -156,7 +156,7 @@ batch boundaries and retains exclusive control of when I/O occurs.
 
 | Operation | Guarantee |
 | --- | --- |
-| [`write(end_position)`](IndexWriter::write) | Append eight encoded bytes to the pending batch without file I/O. |
+| [`write(end_offset)`](IndexWriter::write) | Append eight encoded bytes to the pending batch without file I/O. |
 | [`flush_buffer().await`](IndexWriter::flush_buffer) | The file accepted the entire batch; clear it while retaining capacity. An empty batch performs no I/O. |
 | [`flush().await`](IndexWriter::flush) | Complete the file's pending writes, leaving newer entries in the local batch untouched. |
 | [`sync_data().await`](IndexWriter::sync_data) | Synchronize previously flushed file data; do not implicitly send or flush entries. |
@@ -263,7 +263,7 @@ including dependency artifacts.
 
 | Coverage | What it establishes |
 | --- | --- |
-| Literal encodings and typed positions | Eight-byte little-endian output preserves full-width offsets independently of production encoding helpers. |
+| Literal encodings and typed offsets | Eight-byte little-endian output preserves full-width offsets independently of production encoding helpers. |
 | Batch storage | Construction allocates no buffer; successful output reuses capacity and appends preserve order. |
 | Separate operations | Buffer output, file flush and sync have distinct effects, including empty batches and newer buffered entries. |
 | Short, interrupted and pending writes | The same future resumes inside and across entries without skipping or replaying bytes. |

@@ -48,8 +48,8 @@ let suffix_ends = validated.suffix_ends();
 if let Some(reason) = validated.removed_tail() {
     eprintln!("Removed invalid log tail: {reason}");
 }
-# assert_eq!(accepted_end.unwrap().position().get(), 16);
-# assert_eq!(suffix_ends, &[transaction_log::streams::LogFilePosition::new(16)]);
+# assert_eq!(accepted_end.unwrap().offset().get(), 16);
+# assert_eq!(suffix_ends, &[transaction_log::streams::LogFileOffset::new(16)]);
 # assert!(validated.removed_tail().is_some());
 
 let file = validated.into_inner();
@@ -117,21 +117,21 @@ the bound directly; the result keeps the input's concrete type.
 | `last_trusted` | An optional checkpoint-certified record end belonging to this file. `None` starts at byte zero and the file's first assigned record ID, including for a nonzero file number. |
 
 The validator checks that the trusted endpoint belongs to `file_id`, lies within
-the file and has a plausible byte position for its trusted record count. Invalid
+the file and has a plausible byte offset for its trusted record count. Invalid
 input returns an error without truncation. These checks do not recertify earlier
 records: the prefix remains trusted, and its bytes are not rescanned.
 
 <details>
 <summary>Design and maintenance notes</summary>
 
-**Plausible extent and typed positions.** A trusted count of `n` permits an end
+**Plausible extent and typed offsets.** A trusted count of `n` permits an end
 between `n * RecordLength::MIN` and `n * RecordLength::MAX`, inclusive. The boundary
 must also be no later than EOF. These bounds reject impossible metadata without
 pretending to prove framing, CRC or record existence inside the certified prefix.
 The checkpoint supplies that prior validation and synchronization guarantee.
 
-The file's raw length is converted once into `file_end: LogFilePosition`. Start,
-plausible-boundary and accepted-end comparisons remain in the log-position domain;
+The file's raw length is converted once into `file_end: LogFileOffset`. Start,
+plausible-boundary and accepted-end comparisons remain in the log-offset domain;
 `get()` extracts byte counts at seek and truncation calls. `ValidationFile` itself
 continues to express file lengths as `u64`.
 
@@ -188,16 +188,16 @@ truncation is attempted.
 **One accepted endpoint drives the scan.** The private `scan_records` owns the
 suffix vector and returns one `LogScanResult` with the accepted endpoint, new
 record ends and optional first tail error. The endpoint starts at `last_trusted`.
-Its record ID supplies the next expected ID, and its exclusive position supplies
+Its record ID supplies the next expected ID, and its exclusive offset supplies
 the next record's byte start. With no endpoint, those are the file's first ID and
-`LogFilePosition::START`.
+`LogFileOffset::START`.
 
 The `count < RECORDS_PER_FILE` guard keeps that next record in the current file,
 so constructing its start directly avoids the general rotation calculation in
 `next_record_start()`. After matching its ID, `RecordStartLocation::to_end` computes
 the end once from the actual encoded length. Acceptance advances the count and
 endpoint together and appends that end to the suffix vector. No separate mutable
-byte position or expected ID can drift out of agreement, and no second `to_next()`
+byte offset or expected ID can drift out of agreement, and no second `to_next()`
 calculation is needed. The caller receives the complete findings rather than
 reconstructing an endpoint from a count or offsets.
 
@@ -207,7 +207,7 @@ extra byte without an EOF probe, including when the entire file was already
 trusted. The comparison uses the last record's end in this file; its next start
 would rotate to byte zero in another file. A full file must have an accepted
 endpoint, so the implementation asserts that invariant rather than supplying a
-fallback position.
+fallback offset.
 
 A missing tail error is a complete clean-end diagnosis; the caller need not
 interpret whether scanning stopped at EOF or the cap. EOF is not rechecked for
@@ -266,7 +266,7 @@ and the reader's buffering; it never retains the whole log. Trusted records need
 no offset entries or repeated scan. A fully trusted file needs no record reads,
 but still requires length inspection, seeking and synchronization.
 
-`LogFilePosition` has the `u64` representation, so typed suffix entries add no
+`LogFileOffset` has the `u64` representation, so typed suffix entries add no
 per-entry storage or conversion buffer. The vector moves into the result and the
 index validator borrows it directly. Computing each accepted end once and avoiding
 file-rotation arithmetic simplify the source; no runtime speedup or recovery
@@ -295,7 +295,7 @@ encoding. The coverage establishes:
 
 | Contract | What the tests establish |
 | --- | --- |
-| Trusted starts | Wrong stream/file, absent trusted extent, positions beyond EOF and implausible minimum/maximum extents leave all bytes unchanged. Certified prefix bytes are not rescanned. |
+| Trusted starts | Wrong stream/file, absent trusted extent, offsets beyond EOF and implausible minimum/maximum extents leave all bytes unchanged. Certified prefix bytes are not rescanned. |
 | Content boundaries | Every partial length of a sample tail record, invalid length/domain fields and CRC failures preserve exactly the preceding valid records. |
 | Identity and error ordering | Wrong streams, duplicate/skipped sequences and multiple violations retain the earliest content diagnosis, including within one reader batch. |
 | Fragmentation | Different read chunk sizes produce identical accepted endpoints, suffix offsets and diagnostics. |

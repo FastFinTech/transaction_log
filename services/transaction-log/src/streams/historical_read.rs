@@ -11,7 +11,7 @@ use transaction_log_exports::{RecordId, RecordLength, SequenceNumber, StreamId};
 use crate::storage::StorageProvider;
 
 use super::{
-    LogFileId, LogFilePosition, LogFileRange, RecordEndLocation, RecordRangeLocation,
+    LogFileId, LogFileOffset, LogFileRange, RecordEndLocation, RecordRangeLocation,
     RecordStartLocation, index_writer::INDEX_ENTRY_LEN,
 };
 
@@ -44,18 +44,18 @@ pub(crate) async fn stream_recovered_records(
 
     let first = RecordId::new(stream_id, start);
     let last = RecordId::new(stream_id, end);
-    let start_position = if LogFileId::record_count_through(first) == 1 {
-        LogFilePosition::new(0)
+    let start_offset = if LogFileId::record_count_through(first) == 1 {
+        LogFileOffset::new(0)
     } else {
         let previous = RecordId::new(stream_id, SequenceNumber::new(start.get() - 1));
         read_index_end(&storage, previous).await?
     };
-    let end_position = read_index_end(&storage, last).await?;
+    let end_offset = read_index_end(&storage, last).await?;
     if LogFileId::from_record_id(last) == checkpoint.log_file_id() {
         let within_checkpoint = if last == checkpoint_id {
-            end_position == checkpoint.position()
+            end_offset == checkpoint.offset()
         } else {
-            end_position < checkpoint.position()
+            end_offset < checkpoint.offset()
         };
         ensure!(
             within_checkpoint,
@@ -64,8 +64,8 @@ pub(crate) async fn stream_recovered_records(
     }
 
     let range = RecordRangeLocation::new(
-        RecordStartLocation::new(first, start_position),
-        RecordEndLocation::new(last, end_position),
+        RecordStartLocation::new(first, start_offset),
+        RecordEndLocation::new(last, end_offset),
     )?;
     let mut files = range.iter();
     let (first_id, first_range) = files
@@ -81,11 +81,11 @@ pub(crate) async fn stream_recovered_records(
     Ok(Some(first_file.chain(remaining_files)))
 }
 
-async fn read_index_end(storage: &StorageProvider, record_id: RecordId) -> Result<LogFilePosition> {
+async fn read_index_end(storage: &StorageProvider, record_id: RecordId) -> Result<LogFileOffset> {
     let path = storage.index_file_path(LogFileId::from_record_id(record_id));
     let count = LogFileId::record_count_through(record_id);
     let entry_offset = (count - 1) * INDEX_ENTRY_LEN as u64;
-    let position = async {
+    let end_offset = async {
         let mut index = File::open(&path).await?;
         index.seek(SeekFrom::Start(entry_offset)).await?;
         index.read_u64_le().await
@@ -99,11 +99,11 @@ async fn read_index_end(storage: &StorageProvider, record_id: RecordId) -> Resul
     })?;
     let plausible = (count * RecordLength::MIN.get())..=(count * RecordLength::MAX.get());
     ensure!(
-        plausible.contains(&position),
-        "invalid index end {position} for {record_id:?} in {}",
+        plausible.contains(&end_offset),
+        "invalid index end {end_offset} for {record_id:?} in {}",
         path.display()
     );
-    Ok(LogFilePosition::new(position))
+    Ok(LogFileOffset::new(end_offset))
 }
 
 async fn open_file_range(
@@ -111,15 +111,15 @@ async fn open_file_range(
     file_id: LogFileId,
     range: LogFileRange,
 ) -> Result<impl Stream<Item = Result<Vec<u8>>> + Send + use<>> {
-    let zero = LogFilePosition::new(0);
-    let (start, end) = match range {
+    let zero = LogFileOffset::new(0);
+    let (start_offset, end_offset) = match range {
         LogFileRange::FileRange {
-            start_position,
-            end_position,
-        } => (start_position, end_position),
-        LogFileRange::FilePrefix { end_position } => (zero, end_position),
-        LogFileRange::FilePostfix { start_position } => (
-            start_position,
+            start_offset,
+            end_offset,
+        } => (start_offset, end_offset),
+        LogFileRange::FilePrefix { end_offset } => (zero, end_offset),
+        LogFileRange::FilePostfix { start_offset } => (
+            start_offset,
             read_index_end(storage, file_id.last_record_id()).await?,
         ),
         LogFileRange::EntireFile => (
@@ -137,17 +137,17 @@ async fn open_file_range(
         .with_context(|| format!("reading historical log metadata for {}", path.display()))?
         .len();
     ensure!(
-        start < end && end.get() <= file_len,
+        start_offset < end_offset && end_offset.get() <= file_len,
         "invalid historical span {}..{} in {} (length {file_len})",
-        start.get(),
-        end.get(),
+        start_offset.get(),
+        end_offset.get(),
         path.display()
     );
-    file.seek(SeekFrom::Start(start.get()))
+    file.seek(SeekFrom::Start(start_offset.get()))
         .await
         .with_context(|| format!("seeking historical log {}", path.display()))?;
 
-    let length = end.get() - start.get();
+    let length = end_offset.get() - start_offset.get();
     Ok(stream::try_unfold(
         (file, path, length),
         |(mut file, path, remaining)| async move {

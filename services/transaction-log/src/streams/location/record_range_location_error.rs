@@ -1,7 +1,7 @@
 use thiserror::Error;
 use transaction_log_exports::{SequenceNumber, StreamId};
 
-use super::{LogFileId, LogFilePosition};
+use super::{LogFileId, LogFileOffset};
 
 /// Inconsistent endpoints supplied to [`super::RecordRangeLocation::new`].
 ///
@@ -30,15 +30,15 @@ pub enum RecordRangeLocationError {
     /// The last file's known byte end is at or before its known byte start.
     #[error(
         "record range has an empty or reversed byte span {}..{} in {log_file_id:?}",
-        .start_position.get(), .end_position.get()
+        .start_offset.get(), .end_offset.get()
     )]
     InvalidByteSpan {
         /// File containing the invalid bounded span or prefix.
         log_file_id: LogFileId,
         /// Supplied start for a single file, or zero for a later file's prefix.
-        start_position: LogFilePosition,
+        start_offset: LogFileOffset,
         /// Supplied exclusive end in this same file.
-        end_position: LogFilePosition,
+        end_offset: LogFileOffset,
     },
 }
 
@@ -46,15 +46,15 @@ pub enum RecordRangeLocationError {
 mod tests {
     use transaction_log_exports::StreamId;
 
-    use super::{LogFileId, LogFilePosition, RecordRangeLocationError};
+    use super::{LogFileId, LogFileOffset, RecordRangeLocationError};
 
     #[test]
     fn invalid_byte_span_displays_offsets_as_full_width_numbers() {
         let file = LogFileId::first(StreamId::MIN);
         let error = RecordRangeLocationError::InvalidByteSpan {
             log_file_id: file,
-            start_position: LogFilePosition::new(u64::MAX),
-            end_position: LogFilePosition::new(4_294_967_296),
+            start_offset: LogFileOffset::new(u64::MAX),
+            end_offset: LogFileOffset::new(4_294_967_296),
         };
 
         assert_eq!(

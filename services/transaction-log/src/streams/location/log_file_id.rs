@@ -73,7 +73,7 @@ impl LogFileId {
     /// shorter than an ordinary file, so [`SequenceNumber::MAX`] returns `51_616`.
     ///
     /// This value is neither the stream-wide sequence number, a zero-based record
-    /// index, nor a byte position. It describes the range position assigned by
+    /// index, nor a byte offset. It describes the range position assigned by
     /// the storage layout; it does not prove that the record or file exists, that
     /// preceding records are present, or that any bytes have been validated or
     /// made durable.

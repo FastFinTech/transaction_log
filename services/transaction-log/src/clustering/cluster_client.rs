@@ -283,7 +283,7 @@ mod tests {
         let cluster_id = Uuid::parse_str("12345678-9abc-def0-1234-56789abcdef0").unwrap();
         let path = format!("/cluster/{cluster_id}/checkpoints");
         let first_payload = json!({"checkpoints": [{
-            "end": {"record_id": {"stream_id": 7, "sequence_number": 0}, "position": 16}
+            "end": {"record_id": {"stream_id": 7, "sequence_number": 0}, "offset": 16}
         }]});
         let full_snapshot: Vec<_> = StreamId::all()
             .map(|stream_id| {
@@ -291,7 +291,7 @@ mod tests {
                     "record_id": {
                         "stream_id": stream_id.get(), "sequence_number": 9_999_999_999_999_999_u64
                     },
-                    "position": 6_553_500_000_u64
+                    "offset": 6_553_500_000_u64
                 }})
             })
             .collect();

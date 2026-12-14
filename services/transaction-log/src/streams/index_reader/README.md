@@ -39,7 +39,7 @@ let mut index = IndexReader::new(File::open(&path).await?, file_id);
 
 let start = index.read_record_start(second).await?;
 let end = index.read_record_end(second).await?;
-assert_eq!(start.position().get()..end.position().get(), 16..35);
+assert_eq!(start.offset().get()..end.offset().get(), 16..35);
 # Ok(())
 # }
 ```
@@ -50,7 +50,7 @@ assert_eq!(start.position().get()..end.position().get(), 16..35);
 supplies the index corresponding to the given log file ID. Each lookup checks
 the requested record's stream and assigned file before touching the handle.
 
-| Operation | Log position returned |
+| Operation | Log offset returned |
 | --- | --- |
 | [`IndexReader::read_record_start`] for the first assigned record | Byte zero, computed without I/O. |
 | [`IndexReader::read_record_start`] for a later record | The exclusive end stored in the preceding entry, returned with the requested record's ID. |
@@ -71,7 +71,7 @@ open index's paired log file. [`IndexReadError::Io`] retains the underlying
 **File-local ordinals.** The reader uses the shared record-to-file mapping and
 the writer's entry width. Index byte addresses are computed from ordinals within
 the paired file, so a file after rotation still starts its index at byte zero.
-Each eight-byte little-endian entry decodes to a full-width log-file position.
+Each eight-byte little-endian entry decodes to a full-width log-file offset.
 
 **Cursor ownership.** Lookups borrow the reader mutably because they share one
 cursor. A failed or cancelled read can leave the cursor advanced. Each lookup

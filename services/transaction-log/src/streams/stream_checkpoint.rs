@@ -6,12 +6,12 @@ use crate::streams::RecordEndLocation;
 /// An immutable snapshot of the end of one stream's checkpointed record prefix.
 ///
 /// Its [`RecordEndLocation`] identifies the last included record and the exclusive
-/// byte position after its complete encoding, including the CRC, in its log file.
-/// Use `checkpoint.end().record_id()`, `checkpoint.end().position()` and
+/// byte offset after its complete encoding, including the CRC, in its log file.
+/// Use `checkpoint.end().record_id()`, `checkpoint.end().offset()` and
 /// `checkpoint.end().log_file_id()` to inspect the boundary. Endpoint behavior
 /// belongs to that type rather than duplicate checkpoint accessors.
-/// The position is a [`crate::streams::LogFilePosition`]; its raw byte offset is
-/// available through `checkpoint.end().position().get()`.
+/// The offset is a [`crate::streams::LogFileOffset`]. Use
+/// `checkpoint.end().offset().get()` for its raw byte value.
 ///
 /// A checkpoint published for recovery certifies a contiguous prefix of validated
 /// records AND their correct index entries on this replica. Its owner must not
@@ -25,7 +25,7 @@ use crate::streams::RecordEndLocation;
 /// valid record ID, not an empty-stream sentinel.
 ///
 /// Serde uses a named `end` field containing the endpoint's `record_id` and
-/// `position` fields. Deserialization delegates identifier and numeric checks to
+/// `offset` fields. Deserialization delegates identifier and numeric checks to
 /// the endpoint, and rejects missing, duplicate or unknown object fields at every
 /// level. These metadata checks do not establish that the checkpoint agrees with
 /// storage or is safe to use for recovery.
@@ -38,8 +38,8 @@ pub struct StreamCheckpoint {
     /// Last included record and its exclusive byte end in that record's log file.
     ///
     /// This may precede the file's physical length when an uncheckpointed tail
-    /// follows it. The endpoint's `LogFilePosition` preserves the full `u64`
-    /// offset, including positions beyond 4 GiB, on every target.
+    /// follows it. The endpoint's `LogFileOffset` preserves the full `u64`
+    /// range, including offsets beyond 4 GiB, on every target.
     end: RecordEndLocation,
 }
 
@@ -61,12 +61,12 @@ mod tests {
     use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
     use super::{RecordEndLocation, StreamCheckpoint};
-    use crate::streams::LogFilePosition;
+    use crate::streams::LogFileOffset;
 
     #[test]
     fn checkpoint_preserves_the_supplied_endpoint() {
         for stream_id in [StreamId::MIN, StreamId::MAX] {
-            for (sequence, position) in [
+            for (sequence, offset) in [
                 (0, 16),
                 // 100,000 maximum-size records exceed a u32 file offset.
                 (99_999, 6_553_500_000),
@@ -76,7 +76,7 @@ mod tests {
             ] {
                 let end = RecordEndLocation::new(
                     RecordId::new(stream_id, SequenceNumber::new(sequence)),
-                    LogFilePosition::new(position),
+                    LogFileOffset::new(offset),
                 );
                 let checkpoint = StreamCheckpoint::new(end);
                 assert_eq!(checkpoint.end(), end);
@@ -92,12 +92,12 @@ mod tests {
       "stream_id": 42,
       "sequence_number": 99999
     },
-    "position": 6553500000
+    "offset": 6553500000
   }
 }"#;
         let checkpoint = StreamCheckpoint::new(RecordEndLocation::new(
             RecordId::new(StreamId::new(42).unwrap(), SequenceNumber::new(99_999)),
-            LogFilePosition::new(6_553_500_000),
+            LogFileOffset::new(6_553_500_000),
         ));
         let mut bytes = Vec::new();
         serde_json::to_writer_pretty(&mut bytes, &checkpoint).unwrap();
@@ -107,12 +107,12 @@ mod tests {
     }
 
     #[test]
-    fn json_preserves_maximum_identifiers_and_large_positions_exactly() {
-        let json = r#"{"end":{"record_id":{"stream_id":4095,"sequence_number":18446744073709551615},"position":3382654560}}"#;
+    fn json_preserves_maximum_identifiers_and_large_offsets_exactly() {
+        let json = r#"{"end":{"record_id":{"stream_id":4095,"sequence_number":18446744073709551615},"offset":3382654560}}"#;
         // 51,616 maximum-size records in the terminal file range.
         let checkpoint = StreamCheckpoint::new(RecordEndLocation::new(
             RecordId::new(StreamId::MAX, SequenceNumber::MAX),
-            LogFilePosition::new(3_382_654_560),
+            LogFileOffset::new(3_382_654_560),
         ));
         assert_eq!(serde_json::to_string(&checkpoint).unwrap(), json);
         assert_eq!(
@@ -128,22 +128,22 @@ mod tests {
             r#"{"end":null}"#,
             r#"{"end":{}}"#,
             r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0}}}"#,
-            r#"{"end":{"position":16}}"#,
-            r#"{"end":{"record_id":{"stream_id":4096,"sequence_number":0},"position":16}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":-1},"position":16}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":-1}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":1.5}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":18446744073709551616}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":null}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":"16"}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":16,"position":32}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"record_id":{"stream_id":1,"sequence_number":0},"position":16}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":16},"end":{"record_id":{"stream_id":1,"sequence_number":0},"position":16}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0,"extra":0},"position":16}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":16,"extra":0}}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":16},"extra":0}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":16}"#,
-            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"position":16}} trailing"#,
+            r#"{"end":{"offset":16}}"#,
+            r#"{"end":{"record_id":{"stream_id":4096,"sequence_number":0},"offset":16}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":-1},"offset":16}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":-1}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":1.5}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":18446744073709551616}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":null}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":"16"}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":16,"offset":32}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"record_id":{"stream_id":1,"sequence_number":0},"offset":16}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":16},"end":{"record_id":{"stream_id":1,"sequence_number":0},"offset":16}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0,"extra":0},"offset":16}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":16,"extra":0}}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":16},"extra":0}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":16}"#,
+            r#"{"end":{"record_id":{"stream_id":0,"sequence_number":0},"offset":16}} trailing"#,
         ] {
             assert!(
                 serde_json::from_str::<StreamCheckpoint>(json).is_err(),

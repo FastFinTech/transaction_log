@@ -193,7 +193,7 @@ pub enum HistoricalPullRequestError {
 mod tests {
     use serde_json::json;
 
-    use crate::streams::{LogFilePosition, RecordEndLocation};
+    use crate::streams::{LogFileOffset, RecordEndLocation};
 
     use super::*;
 
@@ -214,7 +214,7 @@ mod tests {
         let payload = json!({"checkpoints": [{
             "end": {
                 "record_id": {"stream_id": 7, "sequence_number": 0},
-                "position": 16
+                "offset": 16
             }
         }]});
         let response = GetStreamCheckpointsResponse::new(vec![checkpoint]).unwrap();
@@ -291,7 +291,7 @@ mod tests {
     fn checkpoint_for(stream_id: StreamId) -> StreamCheckpoint {
         StreamCheckpoint::new(RecordEndLocation::new(
             RecordId::new(stream_id, SequenceNumber::new(0)),
-            LogFilePosition::new(16),
+            LogFileOffset::new(16),
         ))
     }
 }

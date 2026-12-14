@@ -24,7 +24,7 @@ already established by log validation. The operation replaces the entire index,
 including any stale entries or partial trailing bytes:
 
 ```rust
-use transaction_log::streams::{IndexFileValidator, LogFilePosition};
+use transaction_log::streams::{IndexFileValidator, LogFileOffset};
 
 # #[tokio::main(flavor = "current_thread")]
 # async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -32,7 +32,7 @@ use transaction_log::streams::{IndexFileValidator, LogFilePosition};
 # let path = directory.path().join("rebuild.idx");
 # tokio::fs::write(&path, [0xaa; 25]).await?;
 # let file = tokio::fs::OpenOptions::new().read(true).write(true).open(&path).await?;
-let suffix_ends = [LogFilePosition::new(16), LogFilePosition::new(35)];
+let suffix_ends = [LogFileOffset::new(16), LogFileOffset::new(35)];
 let repaired_file = IndexFileValidator::validate(file, None, &suffix_ends).await?;
 // Ownership returns only after the replacement has been flushed and synchronized.
 # drop(repaired_file);
@@ -125,7 +125,7 @@ external changes; the recovery owner excludes concurrent access.
 
 1. Reject a trusted-prefix count plus suffix count above 100,000 before any I/O.
 2. If a trusted endpoint exists, require its complete index entry to contain the
-   certified log position. Reject a missing or unequal entry before changing bytes.
+   certified log offset. Reject a missing or unequal entry before changing bytes.
 3. Truncate to the trusted prefix, seek to its end, and write every supplied suffix
    offset through `IndexWriter`. Existing suffix values are never read or compared.
 4. Complete buffer output, flush the file, synchronize its data, and return ownership.
@@ -145,14 +145,14 @@ whether the file length covers all eight bytes before seeking and reading exactl
 that entry. A missing or partial entry becomes `None`; seek/read failures, including
 a short read after the length check, remain operational errors.
 
-The decoded value is a `LogFilePosition`, while the index entry address and
+The decoded value is a `LogFileOffset`, while the index entry address and
 truncation length remain `u64` byte counts in the index file. Keeping those domains
-separate avoids treating an index address as a log position. The shared entry-width
+separate avoids treating an index address as a log offset. The shared entry-width
 constant supplies their encoding width; the validator introduces no alternate
 format. File length and trusted count are local to the operation.
 
 **Why replace the whole suffix.** The log is authoritative, and its validation
-already discovers every needed end position. Unconditional replacement removes
+already discovers every needed end offset. Unconditional replacement removes
 old-tail reads, value comparison, matching-prefix tracking and a separate repair
 plan. Stale complete entries and partial trailing bytes disappear through the same
 truncation and output sequence. Rewriting correct entries and synchronizing every
@@ -173,7 +173,7 @@ a checkpoint nor opens storage paths or invokes log validation itself.
 | Error | Meaning and effect |
 | --- | --- |
 | `TooManyEntries` | The combined count exceeds one file's assigned capacity; reject before I/O. |
-| `TrustedIndexMismatch` | The certified entry is absent or unequal; retain its expected and optional actual position and leave file bytes unchanged. |
+| `TrustedIndexMismatch` | The certified entry is absent or unequal. Retain its expected and optional actual offset and leave file bytes unchanged. |
 | `Io` | Preserve a metadata, seek, read, truncation or synchronization error. Replacement may already have changed bytes. |
 | `Write` | Preserve an `IndexWriter` failure during suffix output or file flushing. A prefix may already have been accepted. |
 
@@ -203,9 +203,9 @@ suffix again after that coordination. This recovery retry differs from blindly
 replaying the in-flight writer's buffer on an uncertain cursor.
 
 Typed errors retain the original concrete I/O or writer source. A trusted-entry
-mismatch retains its zero-based entry index, expected typed log position and
-optional actual value; diagnostics display full-width numeric offsets and
-separate an absent entry from a stored value.
+mismatch retains its zero-based entry index, `expected_offset` and optional
+`actual_offset`. Diagnostics display full-width numeric offsets and distinguish
+an absent entry from a stored value.
 
 </details>
 
@@ -240,14 +240,14 @@ describes checking them with `rustdoc --test` against a temporary library build.
 <summary>Design and maintenance notes</summary>
 
 Independent byte fixtures distinguish the expected encoding from typed input
-positions and the production writer. The coverage includes:
+offsets and the production writer. The coverage includes:
 
 | Contract | What the tests establish |
 | --- | --- |
 | Trusted boundary | Every incomplete prefix length, absent/unequal entries and original read errors preserve existing bytes. |
 | Suffix replacement | Missing, partial, matching, wrong and excessive tails are replaced while the trusted prefix remains unchanged. |
 | Repeated calls | The explicitly supplied checkpoint governs each call, including shorter, empty and whole-file replacements. |
-| Encoding and errors | Literal little-endian bytes preserve full-width offsets; mismatch diagnostics distinguish absence from a stored position. |
+| Encoding and errors | Literal little-endian bytes preserve full-width offsets. Mismatch diagnostics distinguish absence from a stored offset. |
 | Count limits | Empty, nearly full and full prefixes respect the exact 100,000-entry limit; rejection occurs before mutation and permits a corrected call after reopening. |
 | File permissions | Whole-file replacement works without reading old entries; read-only replacement fails even for matching contents and returns no file. |
 | Short and interrupted output | Short writes cross entry boundaries correctly; errors and cancellation at every incomplete prefix of two entries return no successful file. |

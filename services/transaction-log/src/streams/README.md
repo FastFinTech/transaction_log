@@ -112,8 +112,8 @@ contract and the recovery owner's established hierarchy.
 ### Stream checkpoint model
 
 `StreamCheckpoint` stores a read-only `end: RecordEndLocation`. Its `end()` getter
-identifies the last included record and the exclusive byte position immediately
-after that record's CRC in its own log file. The position can precede physical EOF
+identifies the last included record and the exclusive byte offset immediately
+after that record's CRC in its own log file. The offset can precede physical EOF
 when newer uncheckpointed records follow it.
 
 `StreamCheckpoint::new(end)` stores supplied metadata without I/O or validation.
@@ -129,15 +129,14 @@ initializer checks stream identity and advances progress after recovery and clea
 <details>
 <summary>Design and maintenance notes</summary>
 
-**One endpoint owns identity and position.** The checkpoint exposes its record ID,
-position and derived file identity through `RecordEndLocation`, avoiding duplicate
-stream/file fields and duplicate accessors. The position is a `LogFilePosition`,
-not an index address, last-byte position or cumulative byte count across files.
-It retains the full `u64` width because log files can exceed 4 GiB; `.get()` extracts
-the raw offset for I/O or encoding.
+**One endpoint owns identity and offset.** The checkpoint exposes its record ID,
+exclusive byte offset and derived file identity through `RecordEndLocation`.
+`offset()` yields a `LogFileOffset` relative to the start of that record's log
+file. It retains the full `u64` width because log files can exceed 4 GiB.
+Call `.get()` to extract the raw offset for I/O or encoding.
 
 Sequence 99,999 belongs to file zero; sequence 100,000 belongs to file one with
-a position in that new file. Deriving the file identity never increments the
+an offset in that new file. Deriving the file identity never increments the
 sequence. The checkpoint is a small owned `Copy` value with no allocation,
 mutable accessors or filesystem access, and its native layout does not define
 its serialization.
@@ -154,14 +153,14 @@ new attempt; there is no implicit fallback.
 This example constructs and round-trips metadata only:
 
 ```rust
-use transaction_log::streams::{LogFilePosition, RecordEndLocation, StreamCheckpoint};
+use transaction_log::streams::{LogFileOffset, RecordEndLocation, StreamCheckpoint};
 use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
 let id = RecordId::new(StreamId::new(42)?, SequenceNumber::new(99_999));
-let end = RecordEndLocation::new(id, LogFilePosition::new(6_553_500_000));
+let end = RecordEndLocation::new(id, LogFileOffset::new(6_553_500_000));
 let checkpoint = StreamCheckpoint::new(end);
 assert_eq!(checkpoint.end().record_id(), id);
-assert_eq!(checkpoint.end().position(), LogFilePosition::new(6_553_500_000));
+assert_eq!(checkpoint.end().offset(), LogFileOffset::new(6_553_500_000));
 assert_eq!(checkpoint.end().log_file_id().file_number().get(), 0);
 
 let bytes = serde_json::to_vec_pretty(&checkpoint)?;
@@ -172,7 +171,7 @@ assert_eq!(serde_json::from_slice::<StreamCheckpoint>(&bytes)?, checkpoint);
 **Metadata representation.** Checkpoints use readable JSON because they are small
 and updated outside the per-record hot path. Serde derives reuse the endpoint and
 identifier checks without format-specific deserializers or separate JSON objects.
-`LogFilePosition` is transparent to Serde, retaining a numeric position field:
+The endpoint serializes `offset` as an unsigned integer.
 
 ```json
 {
@@ -181,14 +180,14 @@ identifier checks without format-specific deserializers or separate JSON objects
       "stream_id": 42,
       "sequence_number": 99999
     },
-    "position": 6553500000
+    "offset": 6553500000
   }
 }
 ```
 
 All fields are required. Missing, duplicate or unknown fields fail at the checkpoint,
 endpoint and record-ID levels, with no default-zero substitutions. Stream IDs use
-the checked `0..=4095` domain. Sequences and positions decode as `u64`, rejecting
+the checked `0..=4095` domain. Sequences and offsets decode as `u64`, rejecting
 negative, fractional and overflowing numbers. `serde_json` preserves the full
 integer range; tooling that rewrites this metadata must not round through floating
 point. These checks establish typed metadata, not the existence or durability of
@@ -304,7 +303,7 @@ Checkpoint tests distinguish metadata correctness from validation of real storag
 <summary>Design and maintenance notes</summary>
 
 The model preserves the supplied typed endpoint at sequence zero, file rotation,
-positions above 4 GiB and the full sequence range. Literal JSON fixtures verify
+offsets above 4 GiB and the full sequence range. Literal JSON fixtures verify
 the readable field shape, pretty output, I/O round trips and exact large integer
 values; serialization and deserialization cannot silently agree on a different
 format.

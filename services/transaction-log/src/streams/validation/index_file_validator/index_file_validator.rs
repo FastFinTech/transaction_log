@@ -4,7 +4,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWrite};
 
 use super::IndexFileValidationError as Error;
 use crate::streams::{
-    IndexWriter, LogFilePosition, RECORDS_PER_FILE, RecordEndLocation, ValidationFile,
+    IndexWriter, LogFileOffset, RECORDS_PER_FILE, RecordEndLocation, ValidationFile,
     index_writer::INDEX_ENTRY_LEN, location::LogFileId,
 };
 
@@ -33,7 +33,7 @@ impl IndexFileValidator {
     ///
     /// `last_trusted` comes from the stream checkpoint that certified the log and
     /// index during earlier recovery. Its record ID locates the dense entry, whose
-    /// value must equal its byte position. Earlier entries remain caller-certified.
+    /// value must equal its byte offset. Earlier entries remain caller-certified.
     /// `None` means no trusted prefix, so the entire index is replaced.
     ///
     /// `suffix_ends` contains typed absolute exclusive log ends of every consecutive record
@@ -50,7 +50,7 @@ impl IndexFileValidator {
     pub async fn validate<F: ValidationFile + AsyncWrite>(
         mut file: F,
         last_trusted: Option<RecordEndLocation>,
-        suffix_ends: &[LogFilePosition],
+        suffix_ends: &[LogFileOffset],
     ) -> Result<F, Error> {
         let trusted_entry_count =
             last_trusted.map_or(0, |end| LogFileId::record_count_through(end.record_id()));
@@ -64,12 +64,12 @@ impl IndexFileValidator {
 
         if let Some(last_trusted) = last_trusted {
             let entry_index = trusted_entry_count - 1;
-            let actual_position = Self::read_index_at(&mut file, entry_index).await?;
-            if actual_position != Some(last_trusted.position()) {
+            let actual_offset = Self::read_index_at(&mut file, entry_index).await?;
+            if actual_offset != Some(last_trusted.offset()) {
                 return Err(Error::TrustedIndexMismatch {
                     entry_index,
-                    expected_position: last_trusted.position(),
-                    actual_position,
+                    expected_offset: last_trusted.offset(),
+                    actual_offset,
                 });
             }
         }
@@ -89,16 +89,16 @@ impl IndexFileValidator {
         Ok(file)
     }
 
-    /// Reads one zero-based entry selected from a record's position within its file.
+    /// Reads one zero-based entry selected by a record's file-local index.
     ///
-    /// Decodes the entry into its log-file position. Index-file byte offsets and
-    /// lengths remain raw byte counts; they are not positions in the paired log.
+    /// Decodes the entry into its log-file offset. Index-file byte offsets and
+    /// lengths remain raw byte counts; they address the index file itself.
     /// Returns `None` if the file length does not cover the complete entry.
     /// Seeking or reading errors, including a later short read, remain I/O errors.
     async fn read_index_at<F: ValidationFile>(
         file: &mut F,
         entry_index: u64,
-    ) -> Result<Option<LogFilePosition>, Error> {
+    ) -> Result<Option<LogFileOffset>, Error> {
         let entry_start = entry_index * INDEX_ENTRY_LEN as u64;
         if file.length().await? < entry_start + INDEX_ENTRY_LEN as u64 {
             return Ok(None);
@@ -106,7 +106,7 @@ impl IndexFileValidator {
         file.seek(SeekFrom::Start(entry_start)).await?;
         let mut bytes = [0; INDEX_ENTRY_LEN];
         file.read_exact(&mut bytes).await?;
-        Ok(Some(LogFilePosition::new(u64::from_le_bytes(bytes))))
+        Ok(Some(LogFileOffset::new(u64::from_le_bytes(bytes))))
     }
 }
 
@@ -136,15 +136,15 @@ mod tests {
             .collect()
     }
 
-    fn end(sequence: u64, position: u64) -> RecordEndLocation {
+    fn end(sequence: u64, offset: u64) -> RecordEndLocation {
         RecordEndLocation::new(
             RecordId::new(StreamId::new(7).unwrap(), SequenceNumber::new(sequence)),
-            LogFilePosition::new(position),
+            LogFileOffset::new(offset),
         )
     }
 
-    fn positions(values: &[u64]) -> Vec<LogFilePosition> {
-        values.iter().copied().map(LogFilePosition::new).collect()
+    fn offsets(values: &[u64]) -> Vec<LogFileOffset> {
+        values.iter().copied().map(LogFileOffset::new).collect()
     }
 
     async fn open_read_write(path: &Path) -> File {
@@ -169,10 +169,9 @@ mod tests {
         let mut bytes = encoded(&[16, 35, 52, 999]);
         bytes.push(0xaa);
         let (_directory, path, file) = opened_file(&bytes).await;
-        let mut file =
-            IndexFileValidator::validate(file, Some(end(100_002, 52)), &positions(&[70]))
-                .await
-                .unwrap();
+        let mut file = IndexFileValidator::validate(file, Some(end(100_002, 52)), &offsets(&[70]))
+            .await
+            .unwrap();
         let expected = encoded(&[16, 35, 52, 70]);
         assert_eq!(tokio::fs::read(path).await.unwrap(), expected);
         file.seek(SeekFrom::Start(0)).await.unwrap();
@@ -187,16 +186,16 @@ mod tests {
         let cases = (0..complete.len())
             .map(|length| (complete[..length].to_vec(), None))
             .chain([(encoded(&[16, 35, 51]), Some(51))]);
-        for (bytes, actual_position) in cases {
+        for (bytes, actual_offset) in cases {
             let (_directory, path, file) = opened_file(&bytes).await;
             assert!(matches!(
-                IndexFileValidator::validate(file, Some(end(2, 52)), &positions(&[70])).await,
+                IndexFileValidator::validate(file, Some(end(2, 52)), &offsets(&[70])).await,
                 Err(Error::TrustedIndexMismatch {
                     entry_index: 2,
-                    expected_position,
-                    actual_position: actual,
-                }) if expected_position == LogFilePosition::new(52)
-                    && actual == actual_position.map(LogFilePosition::new)
+                    expected_offset,
+                    actual_offset: actual,
+                }) if expected_offset == LogFileOffset::new(52)
+                    && actual == actual_offset.map(LogFileOffset::new)
             ));
             assert_eq!(tokio::fs::read(path).await.unwrap(), bytes);
         }
@@ -243,12 +242,12 @@ mod tests {
             for suffix in &cases {
                 let bytes = [prefix.as_slice(), suffix].concat();
                 let (_directory, path, file) = opened_file(&bytes).await;
-                let file = IndexFileValidator::validate(file, last_trusted, &positions(&[35, 52]))
+                let file = IndexFileValidator::validate(file, last_trusted, &offsets(&[35, 52]))
                     .await
                     .unwrap();
                 assert_eq!(tokio::fs::read(&path).await.unwrap(), expected);
                 // Repeating replacement must never append a second copy.
-                let _file = IndexFileValidator::validate(file, last_trusted, &positions(&[35, 52]))
+                let _file = IndexFileValidator::validate(file, last_trusted, &offsets(&[35, 52]))
                     .await
                     .unwrap();
                 assert_eq!(tokio::fs::read(&path).await.unwrap(), expected);
@@ -261,7 +260,7 @@ mod tests {
         let bytes = encoded(&[16, 35, 99, 101]);
         let (_directory, path, mut file) = opened_file(&bytes).await;
         for ends in [&[52, 70][..], &[88], &[], &[], &[55, 89]] {
-            file = IndexFileValidator::validate(file, Some(end(1, 35)), &positions(ends))
+            file = IndexFileValidator::validate(file, Some(end(1, 35)), &offsets(ends))
                 .await
                 .unwrap();
             let expected = [encoded(&[16, 35]), encoded(ends)].concat();
@@ -281,13 +280,10 @@ mod tests {
     #[tokio::test]
     async fn replacement_preserves_full_width_offsets_in_little_endian_order() {
         let (_directory, path, file) = opened_file(&[0xaa; 25]).await;
-        let _file = IndexFileValidator::validate(
-            file,
-            None,
-            &positions(&[0x0102_0304_0506_0708, u64::MAX]),
-        )
-        .await
-        .unwrap();
+        let _file =
+            IndexFileValidator::validate(file, None, &offsets(&[0x0102_0304_0506_0708, u64::MAX]))
+                .await
+                .unwrap();
         assert_eq!(
             tokio::fs::read(path).await.unwrap(),
             [
@@ -309,7 +305,7 @@ mod tests {
             let available = (RECORDS_PER_FILE - trusted_count) as usize;
             let ends = vec![32; available + 1];
             assert!(matches!(
-                IndexFileValidator::validate(file, last_trusted, &positions(&ends)).await,
+                IndexFileValidator::validate(file, last_trusted, &offsets(&ends)).await,
                 Err(Error::TooManyEntries {
                     count,
                     maximum: RECORDS_PER_FILE,
@@ -319,7 +315,7 @@ mod tests {
             let _file = IndexFileValidator::validate(
                 open_read_write(&path).await,
                 last_trusted,
-                &positions(&ends[..available]),
+                &offsets(&ends[..available]),
             )
             .await
             .unwrap();
@@ -335,7 +331,7 @@ mod tests {
         let (_directory, path, file) = opened_file(&encoded(&[16, 99])).await;
         drop(file);
         let file = OpenOptions::new().write(true).open(&path).await.unwrap();
-        let _file = IndexFileValidator::validate(file, None, &positions(&[16, 35]))
+        let _file = IndexFileValidator::validate(file, None, &offsets(&[16, 35]))
             .await
             .unwrap();
         assert_eq!(tokio::fs::read(path).await.unwrap(), encoded(&[16, 35]));
@@ -350,7 +346,7 @@ mod tests {
             match IndexFileValidator::validate(
                 File::open(&path).await.unwrap(),
                 None,
-                &positions(ends),
+                &offsets(ends),
             )
             .await
             {
@@ -403,12 +399,12 @@ mod tests {
     async fn empty_matching_trusted_and_rebuilt_indexes_wait_for_sync_before_returning() {
         for (bytes, last_trusted, suffix_ends, expected) in [
             (vec![], None, vec![], vec![]),
-            (encoded(&[16]), None, positions(&[16]), encoded(&[16])),
+            (encoded(&[16]), None, offsets(&[16]), encoded(&[16])),
             (encoded(&[16]), Some(end(0, 16)), vec![], encoded(&[16])),
             (
                 [encoded(&[16, 99]), vec![0xaa]].concat(),
                 Some(end(0, 16)),
-                positions(&[35, 52]),
+                offsets(&[35, 52]),
                 encoded(&[16, 35, 52]),
             ),
         ] {
@@ -450,7 +446,7 @@ mod tests {
     async fn sync_failure_returns_no_file_for_empty_matching_or_trusted_indexes() {
         for (bytes, last_trusted, suffix_ends) in [
             (vec![], None, vec![]),
-            (encoded(&[16]), None, positions(&[16])),
+            (encoded(&[16]), None, offsets(&[16])),
             (encoded(&[16]), Some(end(0, 16)), vec![]),
         ] {
             let (_directory, path, file) = opened_file(&bytes).await;
@@ -477,7 +473,7 @@ mod tests {
             });
             let file = TestFile::new(file, Rc::clone(&probe));
             let _file =
-                IndexFileValidator::validate(file, Some(end(0, 16)), &positions(&[35, 52, 70]))
+                IndexFileValidator::validate(file, Some(end(0, 16)), &offsets(&[35, 52, 70]))
                     .await
                     .unwrap();
             assert_eq!(probe.bytes_written.get(), 24);
@@ -523,7 +519,7 @@ mod tests {
             });
             let file = TestFile::new(file, Rc::clone(&probe));
             let result =
-                IndexFileValidator::validate(file, Some(end(0, 16)), &positions(&[35, 52])).await;
+                IndexFileValidator::validate(file, Some(end(0, 16)), &offsets(&[35, 52])).await;
             let error = match (fail_at, result) {
                 (Operation::Truncate(_) | Operation::Sync, Err(Error::Io(error))) => error,
                 (
@@ -554,7 +550,7 @@ mod tests {
                 ..FileProbe::default()
             });
             let file = TestFile::new(file, Rc::clone(&probe));
-            let suffix_ends = positions(&[35, 52]);
+            let suffix_ends = offsets(&[35, 52]);
             let mut validation = Box::pin(IndexFileValidator::validate(
                 file,
                 Some(end(0, 16)),

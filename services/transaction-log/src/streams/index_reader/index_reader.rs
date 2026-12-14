@@ -7,8 +7,7 @@ use tokio::{
 use transaction_log_exports::RecordId;
 
 use crate::streams::{
-    LogFileId, LogFilePosition, RecordEndLocation, RecordStartLocation,
-    index_writer::INDEX_ENTRY_LEN,
+    LogFileId, LogFileOffset, RecordEndLocation, RecordStartLocation, index_writer::INDEX_ENTRY_LEN,
 };
 
 use super::IndexReadError;
@@ -52,12 +51,12 @@ impl<F: AsyncRead + AsyncSeek + Unpin> IndexReader<F> {
         record_id: RecordId,
     ) -> Result<RecordStartLocation, IndexReadError> {
         let entry = self.entry_index(record_id)?;
-        let position = if entry == 0 {
-            LogFilePosition::new(0)
+        let offset = if entry == 0 {
+            LogFileOffset::new(0)
         } else {
-            self.read_position(entry - 1).await?
+            self.read_log_offset(entry - 1).await?
         };
-        Ok(RecordStartLocation::new(record_id, position))
+        Ok(RecordStartLocation::new(record_id, offset))
     }
 
     /// Looks up the exclusive end of a record from its own index entry.
@@ -71,8 +70,8 @@ impl<F: AsyncRead + AsyncSeek + Unpin> IndexReader<F> {
         record_id: RecordId,
     ) -> Result<RecordEndLocation, IndexReadError> {
         let entry = self.entry_index(record_id)?;
-        let position = self.read_position(entry).await?;
-        Ok(RecordEndLocation::new(record_id, position))
+        let offset = self.read_log_offset(entry).await?;
+        Ok(RecordEndLocation::new(record_id, offset))
     }
 
     fn entry_index(&self, record_id: RecordId) -> Result<u64, IndexReadError> {
@@ -85,11 +84,11 @@ impl<F: AsyncRead + AsyncSeek + Unpin> IndexReader<F> {
         Ok(LogFileId::record_count_through(record_id) - 1)
     }
 
-    async fn read_position(&mut self, entry: u64) -> Result<LogFilePosition, IndexReadError> {
+    async fn read_log_offset(&mut self, entry: u64) -> Result<LogFileOffset, IndexReadError> {
         self.file
             .seek(SeekFrom::Start(entry * INDEX_ENTRY_LEN as u64))
             .await?;
-        Ok(LogFilePosition::new(self.file.read_u64_le().await?))
+        Ok(LogFileOffset::new(self.file.read_u64_le().await?))
     }
 }
 
@@ -114,18 +113,15 @@ mod tests {
         let start = reader.read_record_start(first).await.unwrap();
         assert_eq!(
             start,
-            RecordStartLocation::new(first, LogFilePosition::new(0))
+            RecordStartLocation::new(first, LogFileOffset::new(0))
         );
         assert_eq!(reader.file.position(), 16);
         let end = reader.read_record_end(second).await.unwrap();
-        assert_eq!(
-            end,
-            RecordEndLocation::new(second, LogFilePosition::new(35))
-        );
+        assert_eq!(end, RecordEndLocation::new(second, LogFileOffset::new(35)));
         let start = reader.read_record_start(second).await.unwrap();
         assert_eq!(
             start,
-            RecordStartLocation::new(second, LogFilePosition::new(16))
+            RecordStartLocation::new(second, LogFileOffset::new(16))
         );
         assert_eq!(reader.into_inner().position(), 8);
     }
@@ -161,8 +157,8 @@ mod tests {
             Err(IndexReadError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof
         ));
         assert_eq!(
-            reader.read_record_end(first).await.unwrap().position(),
-            LogFilePosition::new(16)
+            reader.read_record_end(first).await.unwrap().offset(),
+            LogFileOffset::new(16)
         );
     }
 }

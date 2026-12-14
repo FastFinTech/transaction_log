@@ -114,15 +114,15 @@ the pair or publish a checkpoint; the stream initializer owns the later publicat
 <summary>Design and maintenance notes</summary>
 
 **Typed handoff.** Log recovery retains its accepted endpoint and a vector of
-`LogFilePosition` values. Index recovery borrows that vector as a slice without
+`LogFileOffset` values. Index recovery borrows that vector as a slice without
 conversion or copying. The original trusted boundary selects the index prefix;
 substituting the log's newly discovered final endpoint would demand trust in
 entries that still need to be written.
 
-Log EOF, accepted ends and decoded index values all describe positions in a log.
+Log EOF, accepted ends and decoded index values all describe offsets in a log.
 Index-file addresses and lengths remain raw `u64` byte counts in the index.
 Preserving those domains through recovery prevents an index cursor from being
-mistaken for a log position. The combined validator extracts raw log offsets only
+mistaken for a log offset. The combined validator extracts raw log offsets only
 when seeking, while the initializer passes typed endpoints through publication
 and handover.
 

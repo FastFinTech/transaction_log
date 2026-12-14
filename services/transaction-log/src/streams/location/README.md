@@ -11,7 +11,7 @@ appends, recovery and [historical reads](crate::streams#historical-reads-and-liv
 | [`LogFileNumber`] / [`LogFileNumberError`] | Represent a checked file number and report rejected raw numbers. |
 | [`LogFileId`] / [`LogFileIdRangeError`] | Combine stream and file identities, map assigned record ranges, and enumerate matching files. |
 | [`RECORDS_PER_FILE`] | Assign 100,000 consecutive sequence positions to each ordinary log file. |
-| [`LogFilePosition`] | Distinguish a byte offset within a log file from a length, record count or index-file offset. |
+| [`LogFileOffset`] | Distinguish a byte offset within a log file from a length, record count or index-file offset. |
 | [`RecordStartLocation`] | Pair a record ID with its inclusive byte start. |
 | [`RecordEndLocation`] | Pair a record ID with its exclusive byte end, after the CRC trailer. |
 | [`RecordRangeLocation`] / [`RecordRangeLocationError`] | Check the relationship between outer endpoints and enumerate the required file portions. |
@@ -24,20 +24,20 @@ record layer. Physical paths belong to [`storage`](crate::storage); the enclosin
 
 ## Usage
 
-Starting with a resolved byte position and the record's encoded length, derive
+Starting with a resolved byte offset and the record's encoded length, derive
 its exclusive end and locate its assigned file:
 
 ```rust
-use transaction_log::streams::{LogFilePosition, RecordRangeLocation, RecordStartLocation};
+use transaction_log::streams::{LogFileOffset, RecordRangeLocation, RecordStartLocation};
 use transaction_log_exports::{RecordId, RecordLength, SequenceNumber, StreamId};
 
 let id = RecordId::new(StreamId::new(42)?, SequenceNumber::new(100_123));
-let start = RecordStartLocation::new(id, LogFilePosition::new(4_096));
+let start = RecordStartLocation::new(id, LogFileOffset::new(4_096));
 let end = start.to_end(RecordLength::new(2_064)?);
 
 assert_eq!(start.log_file_id().file_number().get(), 1);
 assert_eq!(end.record_id(), id);
-assert_eq!(end.position().get(), 6_160);
+assert_eq!(end.offset().get(), 6_160);
 
 let range = RecordRangeLocation::new(start, end)?;
 assert_eq!(range.iter().count(), 1); // Equal record IDs describe one whole record.
@@ -53,27 +53,27 @@ the record exists at the supplied offset.
 
 **Ranges spanning files.** A request from sequence 99,998 through 300,001 needs
 file zero's postfix, files one and two, then file three's prefix. The outer byte
-positions belong to different files, so the final position can be smaller:
+offsets belong to different files, so the final offset can be smaller:
 
 ```rust
 use transaction_log::streams::{
-    LogFilePosition, LogFileRange, RecordEndLocation, RecordRangeLocation, RecordStartLocation,
+    LogFileOffset, LogFileRange, RecordEndLocation, RecordRangeLocation, RecordStartLocation,
 };
 use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
 let id = |sequence| RecordId::new(StreamId::MIN, SequenceNumber::new(sequence));
-let start = RecordStartLocation::new(id(99_998), LogFilePosition::new(6_000_000));
-let end = RecordEndLocation::new(id(300_001), LogFilePosition::new(128));
+let start = RecordStartLocation::new(id(99_998), LogFileOffset::new(6_000_000));
+let end = RecordEndLocation::new(id(300_001), LogFileOffset::new(128));
 let range = RecordRangeLocation::new(start, end)?;
 let portions: Vec<_> = range.iter()
     .map(|(file, portion)| (file.file_number().get(), portion))
     .collect();
 
 assert_eq!(portions, [
-    (0, LogFileRange::FilePostfix { start_position: LogFilePosition::new(6_000_000) }),
+    (0, LogFileRange::FilePostfix { start_offset: LogFileOffset::new(6_000_000) }),
     (1, LogFileRange::EntireFile),
     (2, LogFileRange::EntireFile),
-    (3, LogFileRange::FilePrefix { end_position: LogFilePosition::new(128) }),
+    (3, LogFileRange::FilePrefix { end_offset: LogFileOffset::new(128) }),
 ]);
 # Ok::<(), transaction_log::streams::RecordRangeLocationError>(())
 ```
@@ -165,11 +165,11 @@ and stays exhausted afterward, including at the numeric maximum.
 
 </details>
 
-### Log-file byte positions
+### Log-file byte offsets
 
-[`LogFilePosition`] preserves every `u64` offset, including positions above 4 GiB.
+[`LogFileOffset`] preserves every `u64` offset, including values above 4 GiB.
 `START` means byte zero; `new(raw)` and `get()` store and expose the value without
-I/O or storage validation. A position carries no file identity or endpoint role.
+I/O or storage validation. An offset carries no file identity or endpoint role.
 Its numeric ordering has file-order meaning only when the file is known to match.
 
 `advance(RecordLength)` and `retreat(RecordLength)` return a new offset within the
@@ -180,10 +180,10 @@ or discover record boundaries.
 <details>
 <summary>Design and maintenance notes</summary>
 
-**Offsets and lengths.** An encoded record length has protocol bounds; a log-file
-position can exceed 4 GiB because a file contains many variable-length records.
+**Offsets and lengths.** An encoded record length has protocol bounds. A log-file
+offset can exceed 4 GiB because a file contains many variable-length records.
 The distinct types prevent accidentally substituting a length, record count or
-file number for an offset. Index-entry values are log positions, while addresses
+file number for an offset. Index-entry values are log offsets, while addresses
 within the index file remain separate `u64` offsets.
 
 Arithmetic is limited to the named, `const` methods rather than general numeric
@@ -192,7 +192,7 @@ operators or implicit conversions. Both reuse the validity established by
 the length of the intended record. Raw values are extracted explicitly with `get()`
 at file I/O and index-encoding boundaries.
 
-A raw offset cannot establish a readable extent or record boundary. The position
+A raw offset cannot establish a readable extent or record boundary. The type
 therefore accepts all `u64` values, and enclosing endpoint/range types establish
 roles and relationships. Its transparent native layout does not define a file
 encoding.
@@ -203,18 +203,18 @@ encoding.
 
 A start is inclusive, and an end is exclusive: it points just after the record's
 CRC trailer. Both retain the ID of that record, expose read-only `record_id()` and
-`position()` getters, and derive `log_file_id()` from the ID.
+`offset()` getters, and derive `log_file_id()` from the ID.
 
 | Operation | Result |
 | --- | --- |
-| `RecordStartLocation::new(id, position)` / `RecordEndLocation::new(id, position)` | Store supplied metadata without checking it against storage. |
+| `RecordStartLocation::new(id, offset)` / `RecordEndLocation::new(id, offset)` | Store supplied metadata without checking it against storage. |
 | `start.to_end(length)` | Keep the same record ID and file; add its full encoded length to the byte start. |
 | `end.next_record_start()` | Advance the record ID; keep the end offset in the same file or reset to zero in the next file. |
 | `start.to_next(length)` | Derive the current record's end, then the next record's start. |
 
 A file's last record ends in that same file. Advancing to the next record is a
 separate operation. The caller supplies the current record's actual length;
-these helpers compute metadata and inherit the position/sequence panic contracts.
+these helpers compute metadata and inherit the offset and sequence panic contracts.
 
 <details>
 <summary>Design and maintenance notes</summary>
@@ -225,7 +225,7 @@ or zero for the first record in a file. The start's ID still identifies the
 requested record. An end lookup uses that record's own index entry. No redundant
 file ID or path is stored alongside the record ID.
 
-`to_end` delegates byte arithmetic to `LogFilePosition::advance`; the validator
+`to_end` delegates byte arithmetic to `LogFileOffset::advance`; the validator
 and indexed writer use the same helper for their index offsets and progress.
 It never advances the sequence or rotates the file. `to_next` composes it with
 `next_record_start`, keeping those rules in one place. There is no reverse
@@ -245,7 +245,7 @@ existence, CRC validity or durability, and is not a recovery checkpoint.
 
 [`RecordRangeLocation::new`] accepts an inclusive first record and inclusive last
 record, represented by their outer byte boundaries. Equal IDs describe one whole
-record. It rejects different streams, decreasing sequences, a zero end position,
+record. It rejects different streams, decreasing sequences, a zero end offset,
 and an end at or before the start within the same file.
 
 Its [`iter()`](RecordRangeLocation::iter) yields `(LogFileId, LogFileRange)` pairs
@@ -258,7 +258,7 @@ in file-number order:
 | Intermediate file | `EntireFile` | Zero through the file's validated record end. |
 | Last of multiple files | `FilePrefix` | Zero through the explicit exclusive end. |
 
-Positions are relative to their own files. Subtracting endpoints from different
+Offsets are relative to their own files. Subtracting endpoints from different
 files does not give the transfer size. Unspecified file ends require validated
 storage metadata; physical EOF alone is insufficient. Owning a range keeps no
 files open and does not protect them from retention, replacement or truncation.
@@ -268,17 +268,17 @@ files open and does not protect them from retention, replacement or truncation.
 
 **Structural validation.** Matching streams and ordered record IDs establish the
 file order. For a single file, the constructor compares the two supplied byte
-positions. For multiple files, it checks the last file's end against zero,
+offsets. For multiple files, it checks the last file's end against zero,
 independently of the first file's start. `InvalidByteSpan` retains the affected
-file and both typed positions, with full-width decimal offsets in diagnostics.
+file and both typed offsets, which appear in decimal in diagnostics.
 The other error variants retain the conflicting stream IDs or sequences.
 
 These checks establish the relationships required for enumeration, but do not
 match offsets to encoded sizes, readable file extents or actual record boundaries.
-A directly constructed `LogFileRange` stores its variant and positions without
+A directly constructed `LogFileRange` stores its variant and offsets without
 those relationship checks; its owner must establish their validity.
 
-**Explicit and unresolved bounds.** The iterator preserves both outer positions,
+**Explicit and unresolved bounds.** The iterator preserves both outer offsets,
 even if they coincide with whole-file boundaries. Two adjacent files need no
 `EntireFile` item. One record needs only a `FileRange`, so there is no separate
 single-record location type. An empty result belongs outside this nonempty range
@@ -291,7 +291,7 @@ exclusive end in the dense index for each of these files. The final end remains
 bounded by the supplied endpoint even when newer records exist.
 
 The range stores only two endpoints and exposes them through copy getters;
-inspection of IDs, files and positions stays on those endpoint types. Iteration
+inspection of IDs, files and offsets stays on those endpoint types. Iteration
 owns copies, advances one file per item, stops before the last successor, and
 remains exhausted. File operations belong to the historical reader, which
 preserves the resolved readable boundaries when consuming the range.
@@ -301,16 +301,16 @@ Coordination of live read/write handles remains future integration work.
 
 ### Metadata serialization
 
-`LogFileNumber` and `LogFilePosition` serialize as integers. `LogFileId` uses named
-`stream_id` and `file_number` fields. Both endpoint roles use the same named
-`record_id` and `position` fields, for example:
+`LogFileNumber` and `LogFileOffset` serialize as integers. `LogFileId` uses named
+`stream_id` and `file_number` fields. Record endpoints serialize as objects
+with `record_id` and `offset` fields.
 
 ```json
-{"record_id":{"stream_id":42,"sequence_number":99999},"position":6553500000}
+{"record_id":{"stream_id":42,"sequence_number":99999},"offset":6553500000}
 ```
 
 Deserialization validates identifier domains and rejects missing, duplicate or
-unknown object fields. Positions retain their full `u64` range without checking
+unknown object fields. Offsets retain their full `u64` range without checking
 storage. [`RecordRangeLocation`] has no Serde implementation; its constructor
 establishes endpoint relationships.
 
@@ -323,10 +323,10 @@ checked `u64` conversion. Transparent decoding there would bypass its upper boun
 validity; a separate temporary representation or custom parser is unnecessary.
 For example, its JSON shape is `{"stream_id":42,"file_number":1234}`.
 
-`LogFilePosition` can use transparent Serde because every `u64` is representable
+`LogFileOffset` can use transparent Serde because every `u64` is representable
 metadata. It preserves a numeric endpoint field without wrapping it in another
-object. Endpoint decoding delegates to the nested `RecordId` and typed position;
-it adds no checks to constructors or getters. Decoding an end position of zero
+object. Endpoint decoding delegates to the nested `RecordId` and typed offset.
+It adds no checks to constructors or getters. Decoding an end offset of zero
 does not establish a valid record end.
 
 The enclosing field or Rust type establishes a start/end role; the serialized
@@ -376,17 +376,17 @@ iterator from redefining its own expected results. The existing coverage include
 | --- | --- |
 | File-number domains and mapping | Raw rejection, sequence conversion, assigned ranges, stream preservation, display/zero padding, native layout and checked successors. |
 | Inclusive file enumeration | Equal and multiple bounds, different-stream/reversed-range errors, lazy traversal and repeated exhaustion. |
-| Position arithmetic | Full-width offsets above 4 GiB, minimum/maximum record lengths, unchanged originals, const use, exact zero/maximum results and checked overflow/underflow. |
+| Offset arithmetic | Full-width offsets above 4 GiB, minimum/maximum record lengths, unchanged originals, const use, exact zero/maximum results and checked overflow/underflow. |
 | Endpoint identity and rotation | Inclusive starts and exclusive ends preserve their records; only the next-start operation resets to zero across a file boundary. |
-| `to_end` and `to_next` | Literal expected positions and IDs across file boundaries, nonzero/high offsets and both stream limits, independently of the helper composition. |
+| `to_end` and `to_next` | Literal expected offsets and IDs across file boundaries, nonzero/high offsets and both stream limits, independently of the helper composition. |
 | Range validation and portions | Single records, partial single-file requests, every multi-file role, adjacent/exact boundaries, independently sized endpoint files and each typed rejection. |
 | Large ranges | A full-domain test consumes only a few items, establishing lazy enumeration without a file list; existing numeric-end tests establish termination. |
 | Serde metadata | Literal field shapes, integer/domain limits, propagated constructor errors, missing/duplicate/unknown fields, invalid numeric types, truncation and trailing garbage. |
-| Diagnostics and type separation | Full-width offsets remain readable in errors; compile-fail examples reject swapped endpoint roles and lengths supplied as positions. |
+| Diagnostics and type separation | Full-width offsets remain readable in errors; compile-fail examples reject swapped endpoint roles and lengths supplied as offsets. |
 
-Accepting raw position limits during decoding protects the distinction between
+Accepting raw offset limits during decoding protects the distinction between
 metadata representation and storage validation. JSON fixtures also establish that
-typed positions retain the original numeric field shape. Debug and release checks
+typed offsets retain the original numeric field shape. Debug and release checks
 exercise explicit arithmetic guards in both profiles. The examples cover ordinary
 use and compile-time restrictions; these tests make no claim about file existence,
 read availability or durable storage.

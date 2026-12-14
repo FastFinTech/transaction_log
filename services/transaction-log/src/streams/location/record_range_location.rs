@@ -3,7 +3,7 @@ use std::iter::FusedIterator;
 use getset::CopyGetters;
 
 use super::{
-    LogFileId, LogFilePosition, LogFileRange, RecordEndLocation, RecordRangeLocationError,
+    LogFileId, LogFileOffset, LogFileRange, RecordEndLocation, RecordRangeLocationError,
     RecordStartLocation,
 };
 
@@ -12,14 +12,14 @@ use super::{
 /// A [`RecordStartLocation`] and [`RecordEndLocation`] keep each record identity
 /// attached to its byte boundary and prevent swapping endpoint roles. Equal
 /// endpoint record IDs describe a single record. Larger ranges can span files;
-/// each position is relative to its own endpoint's file, not to the whole stream.
+/// each offset is relative to its own endpoint's file, not to the whole stream.
 ///
 /// [`Self::iter`] lazily describes each file's portion, leaving intermediate file
 /// ends for the reader to resolve. No file list, index data or file handle
 /// is retained. Construction and iteration allocate nothing and perform no I/O.
 ///
 /// This is immutable location metadata, not proof of stored record validity or
-/// durability. The file/index resolver must establish that the supplied positions
+/// durability. The file/index resolver must establish that the supplied offsets
 /// match the requested records and are readable. Owning this value does not keep
 /// files open or prevent retention, replacement or truncation. Its native layout
 /// is not a persisted representation, and no separate single-record model is needed.
@@ -30,7 +30,7 @@ pub struct RecordRangeLocation {
     start: RecordStartLocation,
     /// Last included record and its exclusive byte end, including its CRC.
     ///
-    /// This position can be less than the start's position across files. Their
+    /// This offset can be less than the start's offset across files. Their
     /// difference is a byte count only when both endpoints belong to one file.
     end: RecordEndLocation,
 }
@@ -38,20 +38,20 @@ pub struct RecordRangeLocation {
 impl RecordRangeLocation {
     /// Stores resolved endpoints after checking their internal ordering.
     ///
-    /// The supplied byte positions must come from the file/index resolver. This
+    /// The supplied byte offsets must come from the file/index resolver. This
     /// constructor checks the metadata relationships needed by the iterator;
-    /// it cannot match positions to actual record boundaries, encoded lengths,
+    /// it cannot match offsets to actual record boundaries, encoded lengths,
     /// CRCs or readable file extents. Those checks remain with the resolver.
     ///
     /// ```
-    /// use transaction_log::streams::{LogFilePosition, RecordEndLocation, RecordRangeLocation, RecordStartLocation};
+    /// use transaction_log::streams::{LogFileOffset, RecordEndLocation, RecordRangeLocation, RecordStartLocation};
     /// use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
     ///
     /// let id = RecordId::new(StreamId::MIN, SequenceNumber::MIN);
-    /// let start = RecordStartLocation::new(id, LogFilePosition::new(0));
-    /// let end = RecordEndLocation::new(id, LogFilePosition::new(16));
+    /// let start = RecordStartLocation::new(id, LogFileOffset::new(0));
+    /// let end = RecordEndLocation::new(id, LogFileOffset::new(16));
     /// let range = RecordRangeLocation::new(start, end)?;
-    /// assert_eq!(range.start().position(), LogFilePosition::new(0));
+    /// assert_eq!(range.start().offset(), LogFileOffset::new(0));
     /// assert_eq!(range.end().record_id(), id);
     /// assert_eq!(range.iter().count(), 1);
     /// # Ok::<(), transaction_log::streams::RecordRangeLocationError>(())
@@ -60,20 +60,20 @@ impl RecordRangeLocation {
     /// Endpoint roles cannot be swapped:
     ///
     /// ```compile_fail,E0308
-    /// use transaction_log::streams::{LogFilePosition, RecordEndLocation, RecordRangeLocation, RecordStartLocation};
+    /// use transaction_log::streams::{LogFileOffset, RecordEndLocation, RecordRangeLocation, RecordStartLocation};
     /// use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
     ///
     /// let id = RecordId::new(StreamId::MIN, SequenceNumber::MIN);
-    /// let start = RecordStartLocation::new(id, LogFilePosition::new(0));
-    /// let end = RecordEndLocation::new(id, LogFilePosition::new(16));
+    /// let start = RecordStartLocation::new(id, LogFileOffset::new(0));
+    /// let end = RecordEndLocation::new(id, LogFileOffset::new(16));
     /// let _ = RecordRangeLocation::new(end, start);
     /// ```
     ///
     /// # Errors
     ///
     /// Returns [`RecordRangeLocationError`] for different streams, a last sequence
-    /// before the first, a zero end position, or an end at/before the start within
-    /// a single file. Positions belonging to different files are not compared.
+    /// before the first, a zero end offset, or an end at/before the start within
+    /// a single file. Offsets belonging to different files are not compared.
     pub fn new(
         start: RecordStartLocation,
         end: RecordEndLocation,
@@ -98,15 +98,15 @@ impl RecordRangeLocation {
         // A later file's prefix starts at zero, independently of the first
         // file's start. Comparing offsets across files would reject valid ranges.
         let end_file_start = if start_file == end_file {
-            start.position()
+            start.offset()
         } else {
-            LogFilePosition::new(0)
+            LogFileOffset::new(0)
         };
-        if end.position() <= end_file_start {
+        if end.offset() <= end_file_start {
             return Err(RecordRangeLocationError::InvalidByteSpan {
                 log_file_id: end_file,
-                start_position: end_file_start,
-                end_position: end.position(),
+                start_offset: end_file_start,
+                end_offset: end.offset(),
             });
         }
 
@@ -118,7 +118,7 @@ impl RecordRangeLocation {
     /// One file yields [`LogFileRange::FileRange`], including a single-record
     /// request. Multiple files yield a [`LogFileRange::FilePostfix`], zero or
     /// more [`LogFileRange::EntireFile`] items and a [`LogFileRange::FilePrefix`].
-    /// The outer positions are preserved exactly; the reader resolves missing
+    /// The outer offsets are preserved exactly; the reader resolves missing
     /// file ends when opening each file, rather than this iterator doing I/O.
     ///
     /// Iteration owns a copy of these endpoints, allocates nothing, and advances
@@ -139,16 +139,16 @@ impl RecordRangeLocation {
         .map(move |file| {
             let range = if first == last {
                 LogFileRange::FileRange {
-                    start_position: self.start.position(),
-                    end_position: self.end.position(),
+                    start_offset: self.start.offset(),
+                    end_offset: self.end.offset(),
                 }
             } else if file == first {
                 LogFileRange::FilePostfix {
-                    start_position: self.start.position(),
+                    start_offset: self.start.offset(),
                 }
             } else if file == last {
                 LogFileRange::FilePrefix {
-                    end_position: self.end.position(),
+                    end_offset: self.end.offset(),
                 }
             } else {
                 LogFileRange::EntireFile
@@ -163,7 +163,7 @@ mod tests {
     use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
     use super::{
-        LogFileId, LogFilePosition, LogFileRange, RecordEndLocation, RecordRangeLocation,
+        LogFileId, LogFileOffset, LogFileRange, RecordEndLocation, RecordRangeLocation,
         RecordRangeLocationError, RecordStartLocation,
     };
     use crate::streams::LogFileNumber;
@@ -183,8 +183,8 @@ mod tests {
             ),
         ] {
             let id = RecordId::new(stream_id, SequenceNumber::new(sequence));
-            let start_location = RecordStartLocation::new(id, LogFilePosition::new(start));
-            let end_location = RecordEndLocation::new(id, LogFilePosition::new(end));
+            let start_location = RecordStartLocation::new(id, LogFileOffset::new(start));
+            let end_location = RecordEndLocation::new(id, LogFileOffset::new(end));
             let location = RecordRangeLocation::new(start_location, end_location).unwrap();
             let file_id = LogFileId::new(stream_id, LogFileNumber::new(file_number).unwrap());
 
@@ -197,8 +197,8 @@ mod tests {
                 [(
                     file_id,
                     LogFileRange::FileRange {
-                        start_position: LogFilePosition::new(start),
-                        end_position: LogFilePosition::new(end)
+                        start_offset: LogFileOffset::new(start),
+                        end_offset: LogFileOffset::new(end)
                     }
                 ),]
             );
@@ -206,13 +206,13 @@ mod tests {
     }
 
     #[test]
-    fn partial_range_in_one_file_preserves_both_outer_positions() {
+    fn partial_range_in_one_file_preserves_both_outer_offsets() {
         let start = RecordId::new(StreamId::MIN, SequenceNumber::new(100_010));
         let end = RecordId::new(StreamId::MIN, SequenceNumber::new(100_020));
         // An inclusive request for records 10..=20 covers eleven records.
         let location = RecordRangeLocation::new(
-            RecordStartLocation::new(start, LogFilePosition::new(160)),
-            RecordEndLocation::new(end, LogFilePosition::new(336)),
+            RecordStartLocation::new(start, LogFileOffset::new(160)),
+            RecordEndLocation::new(end, LogFileOffset::new(336)),
         )
         .unwrap();
         assert_eq!(
@@ -220,8 +220,8 @@ mod tests {
             [(
                 LogFileId::new(StreamId::MIN, LogFileNumber::new(1).unwrap()),
                 LogFileRange::FileRange {
-                    start_position: LogFilePosition::new(160),
-                    end_position: LogFilePosition::new(336)
+                    start_offset: LogFileOffset::new(160),
+                    end_offset: LogFileOffset::new(336)
                 }
             ),]
         );
@@ -233,8 +233,8 @@ mod tests {
         let start = RecordId::new(stream_id, SequenceNumber::new(99_998));
         let end = RecordId::new(stream_id, SequenceNumber::new(300_001));
         let location = RecordRangeLocation::new(
-            RecordStartLocation::new(start, LogFilePosition::new(1_599_968)),
-            RecordEndLocation::new(end, LogFilePosition::new(32)),
+            RecordStartLocation::new(start, LogFileOffset::new(1_599_968)),
+            RecordEndLocation::new(end, LogFileOffset::new(32)),
         )
         .unwrap();
         let actual: Vec<_> = location
@@ -250,7 +250,7 @@ mod tests {
                 (
                     0,
                     LogFileRange::FilePostfix {
-                        start_position: LogFilePosition::new(1_599_968)
+                        start_offset: LogFileOffset::new(1_599_968)
                     }
                 ),
                 (1, LogFileRange::EntireFile),
@@ -258,12 +258,12 @@ mod tests {
                 (
                     3,
                     LogFileRange::FilePrefix {
-                        end_position: LogFilePosition::new(32)
+                        end_offset: LogFileOffset::new(32)
                     }
                 ),
             ]
         );
-        assert_eq!(location.end().position(), LogFilePosition::new(32));
+        assert_eq!(location.end().offset(), LogFileOffset::new(32));
         assert_eq!(location.end().log_file_id().file_number().get(), 3);
     }
 
@@ -272,8 +272,8 @@ mod tests {
         let start = RecordId::new(StreamId::MIN, SequenceNumber::new(99_999));
         let end = RecordId::new(StreamId::MIN, SequenceNumber::new(100_000));
         let location = RecordRangeLocation::new(
-            RecordStartLocation::new(start, LogFilePosition::new(1_599_984)),
-            RecordEndLocation::new(end, LogFilePosition::new(16)),
+            RecordStartLocation::new(start, LogFileOffset::new(1_599_984)),
+            RecordEndLocation::new(end, LogFileOffset::new(16)),
         )
         .unwrap();
         let actual: Vec<_> = location
@@ -286,13 +286,13 @@ mod tests {
                 (
                     0,
                     LogFileRange::FilePostfix {
-                        start_position: LogFilePosition::new(1_599_984)
+                        start_offset: LogFileOffset::new(1_599_984)
                     }
                 ),
                 (
                     1,
                     LogFileRange::FilePrefix {
-                        end_position: LogFilePosition::new(16)
+                        end_offset: LogFileOffset::new(16)
                     }
                 ),
             ]
@@ -308,8 +308,8 @@ mod tests {
                 vec![(
                     0,
                     LogFileRange::FileRange {
-                        start_position: LogFilePosition::new(0),
-                        end_position: LogFilePosition::new(1_600_000),
+                        start_offset: LogFileOffset::new(0),
+                        end_offset: LogFileOffset::new(1_600_000),
                     },
                 )],
             ),
@@ -319,13 +319,13 @@ mod tests {
                     (
                         0,
                         LogFileRange::FilePostfix {
-                            start_position: LogFilePosition::new(0),
+                            start_offset: LogFileOffset::new(0),
                         },
                     ),
                     (
                         1,
                         LogFileRange::FilePrefix {
-                            end_position: LogFilePosition::new(1_600_000),
+                            end_offset: LogFileOffset::new(1_600_000),
                         },
                     ),
                 ],
@@ -333,8 +333,8 @@ mod tests {
         ] {
             let end = RecordId::new(StreamId::MIN, SequenceNumber::new(last_sequence));
             let location = RecordRangeLocation::new(
-                RecordStartLocation::new(start, LogFilePosition::new(0)),
-                RecordEndLocation::new(end, LogFilePosition::new(1_600_000)),
+                RecordStartLocation::new(start, LogFileOffset::new(0)),
+                RecordEndLocation::new(end, LogFileOffset::new(1_600_000)),
             )
             .unwrap();
             let actual: Vec<_> = location
@@ -353,8 +353,8 @@ mod tests {
         );
         let end = RecordId::new(StreamId::MAX, SequenceNumber::MAX);
         let location = RecordRangeLocation::new(
-            RecordStartLocation::new(start, LogFilePosition::new(1_599_984)),
-            RecordEndLocation::new(end, LogFilePosition::new(825_856)),
+            RecordStartLocation::new(start, LogFileOffset::new(1_599_984)),
+            RecordEndLocation::new(end, LogFileOffset::new(825_856)),
         )
         .unwrap();
         let mut iter = location.iter();
@@ -367,7 +367,7 @@ mod tests {
             Some((
                 LogFileId::new(StreamId::MAX, LogFileNumber::MAX),
                 LogFileRange::FilePrefix {
-                    end_position: LogFilePosition::new(825_856)
+                    end_offset: LogFileOffset::new(825_856)
                 }
             ))
         );
@@ -386,8 +386,8 @@ mod tests {
         let start = RecordId::new(StreamId::MIN, SequenceNumber::MIN);
         let end = RecordId::new(StreamId::MIN, SequenceNumber::MAX);
         let location = RecordRangeLocation::new(
-            RecordStartLocation::new(start, LogFilePosition::new(0)),
-            RecordEndLocation::new(end, LogFilePosition::new(825_856)),
+            RecordStartLocation::new(start, LogFileOffset::new(0)),
+            RecordEndLocation::new(end, LogFileOffset::new(825_856)),
         )
         .unwrap();
         // There are 184,467,440,737,096 files in the assigned range. Constructing
@@ -403,7 +403,7 @@ mod tests {
                 (
                     0,
                     LogFileRange::FilePostfix {
-                        start_position: LogFilePosition::new(0)
+                        start_offset: LogFileOffset::new(0)
                     }
                 ),
                 (1, LogFileRange::EntireFile),
@@ -422,8 +422,8 @@ mod tests {
         let other_stream = RecordId::new(StreamId::MAX, SequenceNumber::new(20));
         assert_eq!(
             RecordRangeLocation::new(
-                RecordStartLocation::new(start, LogFilePosition::new(320)),
-                RecordEndLocation::new(other_stream, LogFilePosition::new(336)),
+                RecordStartLocation::new(start, LogFileOffset::new(320)),
+                RecordEndLocation::new(other_stream, LogFileOffset::new(336)),
             )
             .unwrap_err(),
             RecordRangeLocationError::DifferentStreams {
@@ -434,8 +434,8 @@ mod tests {
         let earlier = RecordId::new(StreamId::MIN, SequenceNumber::new(19));
         assert_eq!(
             RecordRangeLocation::new(
-                RecordStartLocation::new(start, LogFilePosition::new(320)),
-                RecordEndLocation::new(earlier, LogFilePosition::new(336)),
+                RecordStartLocation::new(start, LogFileOffset::new(320)),
+                RecordEndLocation::new(earlier, LogFileOffset::new(336)),
             )
             .unwrap_err(),
             RecordRangeLocationError::ReversedRecords {
@@ -448,8 +448,8 @@ mod tests {
         let last = RecordId::new(StreamId::MIN, SequenceNumber::new(99_999));
         assert!(matches!(
             RecordRangeLocation::new(
-                RecordStartLocation::new(first, LogFilePosition::new(0)),
-                RecordEndLocation::new(last, LogFilePosition::new(1_600_000)),
+                RecordStartLocation::new(first, LogFileOffset::new(0)),
+                RecordEndLocation::new(last, LogFileOffset::new(1_600_000)),
             ),
             Err(RecordRangeLocationError::ReversedRecords { .. })
         ));
@@ -461,28 +461,28 @@ mod tests {
         for (start, end) in [(0, 0), (16, 16), (32, 16), (u64::MAX, 16)] {
             assert_eq!(
                 RecordRangeLocation::new(
-                    RecordStartLocation::new(id, LogFilePosition::new(start)),
-                    RecordEndLocation::new(id, LogFilePosition::new(end)),
+                    RecordStartLocation::new(id, LogFileOffset::new(start)),
+                    RecordEndLocation::new(id, LogFileOffset::new(end)),
                 )
                 .unwrap_err(),
                 RecordRangeLocationError::InvalidByteSpan {
                     log_file_id: LogFileId::new(StreamId::MIN, LogFileNumber::MIN),
-                    start_position: LogFilePosition::new(start),
-                    end_position: LogFilePosition::new(end),
+                    start_offset: LogFileOffset::new(start),
+                    end_offset: LogFileOffset::new(end),
                 }
             );
         }
         let later = RecordId::new(StreamId::MIN, SequenceNumber::new(100_000));
         assert_eq!(
             RecordRangeLocation::new(
-                RecordStartLocation::new(id, LogFilePosition::new(0)),
-                RecordEndLocation::new(later, LogFilePosition::new(0)),
+                RecordStartLocation::new(id, LogFileOffset::new(0)),
+                RecordEndLocation::new(later, LogFileOffset::new(0)),
             )
             .unwrap_err(),
             RecordRangeLocationError::InvalidByteSpan {
                 log_file_id: LogFileId::new(StreamId::MIN, LogFileNumber::new(1).unwrap()),
-                start_position: LogFilePosition::new(0),
-                end_position: LogFilePosition::new(0),
+                start_offset: LogFileOffset::new(0),
+                end_offset: LogFileOffset::new(0),
             }
         );
     }

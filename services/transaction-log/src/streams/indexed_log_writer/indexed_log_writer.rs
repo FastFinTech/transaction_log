@@ -3,8 +3,8 @@ use tokio::{fs::File, io::AsyncWrite};
 use transaction_log_exports::{AsyncSyncData, ExistingRecords, Record, RecordId, RecordWriter};
 
 use crate::streams::{
-    IndexWriter, InitializedStream, LogFileId, LogFilePosition, RECORDS_PER_FILE,
-    RecordEndLocation, RecordStartLocation,
+    IndexWriter, InitializedStream, LogFileId, LogFileOffset, RECORDS_PER_FILE, RecordEndLocation,
+    RecordStartLocation,
 };
 
 use super::{AppendOutcome, IndexedLogWriteError, indexed_log_writer_state::IndexedLogWriterState};
@@ -158,9 +158,7 @@ impl<L, I> IndexedLogWriter<L, I> {
         }
         let start = match self.buffered_end {
             Some(end) => end.next_record_start(),
-            None => {
-                RecordStartLocation::new(self.file_id.first_record_id(), LogFilePosition::START)
-            }
+            None => RecordStartLocation::new(self.file_id.first_record_id(), LogFileOffset::START),
         };
         let end = start.to_end(record.length());
         let next_expected_record_id = expected.next();
@@ -171,7 +169,7 @@ impl<L, I> IndexedLogWriter<L, I> {
             .write_record(record)
             .map_err(IndexedLogWriteError::Log)?;
         self.index
-            .write(end.position())
+            .write(end.offset())
             .map_err(IndexedLogWriteError::Index)?;
         self.record_count += 1;
         self.buffered_end = Some(end);
@@ -533,24 +531,27 @@ mod tests {
         assert_eq!(writer.buffered_end(), None);
         assert_eq!(writer.expected_record_id(), id(42, 100_000));
         let mut outcomes = Vec::new();
-        for (offset, (record, position)) in records.iter().zip([16, 35, 52]).enumerate() {
+        for (record_index, (record, end_offset)) in records.iter().zip([16, 35, 52]).enumerate() {
             let outcome = writer.write_record(record).unwrap();
             assert_eq!(
                 outcome.end(),
-                RecordEndLocation::new(record.id(), LogFilePosition::new(position))
+                RecordEndLocation::new(record.id(), LogFileOffset::new(end_offset))
             );
             assert!(!outcome.file_full());
-            assert_eq!(writer.expected_record_id(), id(42, 100_001 + offset as u64));
+            assert_eq!(
+                writer.expected_record_id(),
+                id(42, 100_001 + record_index as u64)
+            );
             outcomes.push(outcome);
         }
         // Earlier outcomes remain snapshots after more records are accepted.
         assert_eq!(
             outcomes[0].end(),
-            RecordEndLocation::new(id(42, 100_000), LogFilePosition::new(16))
+            RecordEndLocation::new(id(42, 100_000), LogFileOffset::new(16))
         );
         let end = Some(RecordEndLocation::new(
             id(42, 100_002),
-            LogFilePosition::new(52),
+            LogFileOffset::new(52),
         ));
         assert_eq!(writer.record_count(), 3);
         assert_eq!(writer.buffered_end(), end);
@@ -710,7 +711,7 @@ mod tests {
         // A real prefix can exceed 4 GiB: 99,999 records can contain 6.55 GB.
         // Seed internal progress to test offset arithmetic without allocating
         // that prefix. Separate filesystem tests exercise the real handover.
-        let prefix = RecordEndLocation::new(id(3, 99_998), LogFilePosition::new(4_294_967_300));
+        let prefix = RecordEndLocation::new(id(3, 99_998), LogFileOffset::new(4_294_967_300));
         let records = records(3, 99_999, &[65_519]).await;
         let (mut writer, observed) = writer(records[0].id());
         writer.record_count = 99_999;
@@ -729,15 +730,15 @@ mod tests {
         let outcome = writer.write_record(&records[0]).unwrap();
         assert_eq!(
             outcome.end(),
-            RecordEndLocation::new(id(3, 99_999), LogFilePosition::new(4_295_032_835))
+            RecordEndLocation::new(id(3, 99_999), LogFileOffset::new(4_295_032_835))
         );
         assert!(outcome.file_full());
         assert_eq!(writer.expected_record_id(), id(3, 100_000));
         assert!(writer.is_full());
         writer.sync_data().await.unwrap();
         assert_eq!(
-            writer.synced_end().unwrap().position(),
-            LogFilePosition::new(4_295_032_835)
+            writer.synced_end().unwrap().offset(),
+            LogFileOffset::new(4_295_032_835)
         );
         assert_eq!(observed.borrow().index, [3, 0, 1, 0, 1, 0, 0, 0]);
         assert_eq!(observed.borrow().log, records[0].as_bytes().as_ref());
@@ -755,7 +756,7 @@ mod tests {
             let outcome = writer.write_record(record).unwrap();
             assert_eq!(
                 outcome.end(),
-                RecordEndLocation::new(record.id(), LogFilePosition::new((offset as u64 + 1) * 16))
+                RecordEndLocation::new(record.id(), LogFileOffset::new((offset as u64 + 1) * 16))
             );
             assert_eq!(outcome.file_full(), offset == 99_999);
         }
@@ -781,14 +782,14 @@ mod tests {
         let end = writer.finalize().unwrap();
         assert_eq!(
             end,
-            RecordEndLocation::new(id(12, 99_999), LogFilePosition::new(1_600_000))
+            RecordEndLocation::new(id(12, 99_999), LogFileOffset::new(1_600_000))
         );
         assert_eq!(observed.borrow().index.len(), 800_000);
         assert_eq!(
             &observed.borrow().index[799_992..],
             &[0, 106, 24, 0, 0, 0, 0, 0]
         );
-        for (position, entry) in observed
+        for (entry_index, entry) in observed
             .borrow()
             .index
             .as_chunks::<8>()
@@ -796,7 +797,7 @@ mod tests {
             .iter()
             .enumerate()
         {
-            assert_eq!(u64::from_le_bytes(*entry), (position as u64 + 1) * 16);
+            assert_eq!(u64::from_le_bytes(*entry), (entry_index as u64 + 1) * 16);
         }
         assert!(matches!(
             writer.write_record(&records[0]),
@@ -884,7 +885,7 @@ mod tests {
                 );
                 assert_eq!(
                     writer.buffered_end(),
-                    Some(RecordEndLocation::new(id(0, 1), LogFilePosition::new(33)))
+                    Some(RecordEndLocation::new(id(0, 1), LogFileOffset::new(33)))
                 );
                 assert_eq!(writer.record_count(), 2);
                 assert_eq!(writer.expected_record_id(), id(0, 2));
@@ -1026,7 +1027,7 @@ mod tests {
         writer.flush().await.unwrap();
         let appended_end = Some(RecordEndLocation::new(
             id(stream.get(), 1),
-            LogFilePosition::new(35),
+            LogFileOffset::new(35),
         ));
         assert_eq!(writer.flushed_end(), appended_end);
         assert_eq!(writer.synced_end(), end);
@@ -1086,7 +1087,7 @@ mod tests {
             let outcome = writer.write_record(&records[0]).unwrap();
             assert_eq!(
                 outcome.end(),
-                RecordEndLocation::new(records[0].id(), LogFilePosition::new(19))
+                RecordEndLocation::new(records[0].id(), LogFileOffset::new(19))
             );
             assert!(!outcome.file_full());
             assert_eq!(writer.expected_record_id(), id(stream.get(), 1));
@@ -1096,7 +1097,7 @@ mod tests {
                 writer.synced_end(),
                 Some(RecordEndLocation::new(
                     records[0].id(),
-                    LogFilePosition::new(19)
+                    LogFileOffset::new(19)
                 ))
             );
             assert_eq!(
@@ -1146,7 +1147,7 @@ mod tests {
                 .unwrap();
             let end = Some(RecordEndLocation::new(
                 records[1].id(),
-                LogFilePosition::new(35),
+                LogFileOffset::new(35),
             ));
             let mut writer = IndexedLogWriter::from(initialized);
             assert_eq!(writer.file_id(), file_id);
@@ -1165,7 +1166,7 @@ mod tests {
             let outcome = writer.write_record(&records[2]).unwrap();
             assert_eq!(
                 outcome.end(),
-                RecordEndLocation::new(records[2].id(), LogFilePosition::new(52))
+                RecordEndLocation::new(records[2].id(), LogFileOffset::new(52))
             );
             assert!(!outcome.file_full());
             assert_eq!(
@@ -1175,7 +1176,7 @@ mod tests {
             writer.flush().await.unwrap();
             let appended_end = Some(RecordEndLocation::new(
                 records[2].id(),
-                LogFilePosition::new(52),
+                LogFileOffset::new(52),
             ));
             assert_eq!(writer.record_count(), 3);
             assert_eq!(writer.buffered_end(), appended_end);
@@ -1239,7 +1240,7 @@ mod tests {
         let outcome = writer.write_record(record).unwrap();
         assert_eq!(
             outcome.end(),
-            RecordEndLocation::new(record.id(), LogFilePosition::new(16))
+            RecordEndLocation::new(record.id(), LogFileOffset::new(16))
         );
         assert!(!outcome.file_full());
         assert_eq!(writer.expected_record_id(), id(stream.get(), 100_001));
@@ -1247,10 +1248,7 @@ mod tests {
         assert_eq!(writer.record_count(), 1);
         assert_eq!(
             writer.synced_end(),
-            Some(RecordEndLocation::new(
-                record.id(),
-                LogFilePosition::new(16)
-            ))
+            Some(RecordEndLocation::new(record.id(), LogFileOffset::new(16)))
         );
         assert_eq!(
             std::fs::read(provider.log_file_path(first.next())).unwrap(),

@@ -168,10 +168,11 @@ optimization choices, performance evidence, and intentionally deferred work.
 Distinguish implemented behavior from planned behavior and measured results from
 targets or assumptions.
 
-We are building the initial version. Describe the current agreed contract;
-remove obsolete comments and APIs from superseded, unreleased designs rather
-than inventing legacy compatibility requirements. Preserve an alternative's
-rationale only when it helps explain the current choice.
+The product has never been released. Backward compatibility is out of scope
+while we build the initial version. Update APIs, stored formats, wire schemas
+and fixtures to match the current agreed contract. Remove superseded APIs,
+formats and documentation. Preserve an alternative's rationale only when it
+helps explain the current choice.
 
 Follow intentional user-requested design changes and update the affected module
 READMEs, API contracts, and tests together. Preserve requirements and rationale

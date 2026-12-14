@@ -6,7 +6,7 @@ use super::{IndexedLogValidationError as Error, ValidatedFilePair};
 use crate::{
     storage::StorageProvider,
     streams::{
-        IndexFileValidationError, IndexFileValidator, LogFileId, LogFilePosition,
+        IndexFileValidationError, IndexFileValidator, LogFileId, LogFileOffset,
         LogFileValidationError, LogFileValidator, RECORDS_PER_FILE, RecordEndLocation,
         index_writer::INDEX_ENTRY_LEN,
     },
@@ -64,7 +64,7 @@ impl IndexedLogValidator {
             }
             end => {
                 let mut log = validated_log.into_inner();
-                let log_end = end.map_or(LogFilePosition::START, |end| end.position());
+                let log_end = end.map_or(LogFileOffset::START, |end| end.offset());
                 log.seek(SeekFrom::Start(log_end.get()))
                     .await
                     .map_err(LogFileValidationError::from)?;
@@ -101,10 +101,10 @@ mod tests {
     ];
     const THIRD: &[u8] = &[17, 0, 7, 0, 2, 0, 0, 0, 0, 0, 0, 0, 120, 53, 10, 47, 115];
 
-    fn end(stream_id: StreamId, sequence: u64, position: u64) -> RecordEndLocation {
+    fn end(stream_id: StreamId, sequence: u64, offset: u64) -> RecordEndLocation {
         RecordEndLocation::new(
             RecordId::new(stream_id, SequenceNumber::new(sequence)),
-            LogFilePosition::new(position),
+            LogFileOffset::new(offset),
         )
     }
 
@@ -209,7 +209,7 @@ mod tests {
             let second = record_fixture(stream_id, SECOND);
             let third = record_fixture(stream_id, THIRD);
             let log_bytes = [first.as_slice(), second.as_slice(), third.as_slice()].concat();
-            let trusted = boundary.map(|(sequence, position)| end(stream_id, sequence, position));
+            let trusted = boundary.map(|(sequence, offset)| end(stream_id, sequence, offset));
             let stale_index = [&index_bytes[..prefix_length], &[0xff; 11]].concat();
             store_pair(storage, file_id(stream_id), &log_bytes, Some(&stale_index)).await;
             let result = IndexedLogValidator::validate(storage, file_id(stream_id), trusted)
@@ -317,9 +317,9 @@ mod tests {
             let stream_id = test_stream.stream_id();
             let file = LogFileId::new(stream_id, LogFileNumber::new(file_number).unwrap());
             let mut writer = RecordWriter::for_serialization(Vec::new());
-            for position in 0..RECORDS_PER_FILE {
+            for record_index in 0..RECORDS_PER_FILE {
                 writer
-                    .write(record_id_at(file, position), |_| Ok::<_, io::Error>(()))
+                    .write(record_id_at(file, record_index), |_| Ok::<_, io::Error>(()))
                     .unwrap();
             }
             writer.flush_buffer().await.unwrap();
@@ -333,7 +333,7 @@ mod tests {
             let trusted = (trusted_count != 0).then(|| {
                 RecordEndLocation::new(
                     record_id_at(file, trusted_count - 1),
-                    LogFilePosition::new(trusted_count * 16),
+                    LogFileOffset::new(trusted_count * 16),
                 )
             });
             store_pair(storage, file, &on_disk_log, Some(&stale_index)).await;
@@ -347,7 +347,7 @@ mod tests {
                 end,
                 RecordEndLocation::new(
                     file.last_record_id(),
-                    LogFilePosition::new(RECORDS_PER_FILE * 16)
+                    LogFileOffset::new(RECORDS_PER_FILE * 16)
                 )
             );
             assert_bytes(storage, file, &log_bytes, &index_bytes).await;
@@ -365,7 +365,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn nearly_full_file_stays_partial_and_uses_file_local_index_positions() {
+    async fn nearly_full_file_stays_partial_and_uses_file_local_index_entries() {
         let test_stream = storage_fixture().await;
         let storage = test_stream.provider();
         let stream_id = test_stream.stream_id();
@@ -377,7 +377,7 @@ mod tests {
         index_bytes[count as usize * 8 - 8..].copy_from_slice(&(count * 16).to_le_bytes());
         let trusted = RecordEndLocation::new(
             record_id_at(file, count - 1),
-            LogFilePosition::new(count * 16),
+            LogFileOffset::new(count * 16),
         );
         store_pair(storage, file, &log_bytes, Some(&index_bytes)).await;
         let result = IndexedLogValidator::validate(storage, file, Some(trusted))
@@ -444,7 +444,7 @@ mod tests {
     #[tokio::test]
     async fn invalid_log_boundary_returns_the_log_error_without_rewriting_the_index() {
         let index_bytes = encoded_index(&[16, 35, 52]);
-        for (wrong_stream, sequence, position) in [
+        for (wrong_stream, sequence, offset) in [
             (true, 0, 16),
             (false, RECORDS_PER_FILE, 16),
             (false, 0, 17),
@@ -462,7 +462,7 @@ mod tests {
                     stream_id
                 },
                 sequence,
-                position,
+                offset,
             );
             store_pair(
                 storage,
@@ -501,19 +501,19 @@ mod tests {
             .unwrap_err();
             let Error::Index(IndexFileValidationError::TrustedIndexMismatch {
                 entry_index,
-                expected_position,
-                actual_position,
+                expected_offset,
+                actual_offset,
             }) = error
             else {
                 panic!("expected the original trusted-index error");
             };
             assert_eq!(entry_index, 0);
-            assert_eq!(expected_position, LogFilePosition::new(16));
+            assert_eq!(expected_offset, LogFileOffset::new(16));
             assert_eq!(
-                actual_position,
+                actual_offset,
                 index_bytes
                     .filter(|bytes| bytes.len() >= 8)
-                    .map(|_| LogFilePosition::new(u64::MAX))
+                    .map(|_| LogFileOffset::new(u64::MAX))
             );
             assert_bytes(
                 storage,

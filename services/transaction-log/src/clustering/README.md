@@ -56,8 +56,8 @@ checkpoints after local recovery. The path supplies the cluster ID to
 
 HTTP 200 carries a [`GetStreamCheckpointsResponse`](models::GetStreamCheckpointsResponse)
 with the peer's published [`StreamCheckpoint`](crate::streams::StreamCheckpoint)
-values in ascending stream ID order. Each checkpoint uses the existing record
-ID and byte position representation, including its stream ID.
+values in ascending stream ID order. Each checkpoint includes the record ID
+with its stream ID and the exclusive byte `offset`.
 
 ```json
 {
@@ -65,7 +65,7 @@ ID and byte position representation, including its stream ID.
     {
       "end": {
         "record_id": { "stream_id": 7, "sequence_number": 0 },
-        "position": 16
+        "offset": 16
       }
     }
   ]
