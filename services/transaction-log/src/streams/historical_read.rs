@@ -68,14 +68,14 @@ pub(crate) async fn stream_recovered_records(
         RecordEndLocation::new(last, end_offset),
     )?;
     let mut files = range.iter();
-    let (first_id, first_range) = files
+    let first_range = files
         .next()
         .expect("a record range covers at least one file");
-    let first_file = open_file_range(&storage, first_id, first_range).await?;
+    let first_file = open_file_range(&storage, first_range).await?;
     let remaining_files = stream::iter(files)
-        .then(move |(file_id, range)| {
+        .then(move |range| {
             let storage = Arc::clone(&storage);
-            async move { open_file_range(&storage, file_id, range).await }
+            async move { open_file_range(&storage, range).await }
         })
         .try_flatten();
     Ok(Some(first_file.chain(remaining_files)))
@@ -108,21 +108,22 @@ async fn read_index_end(storage: &StorageProvider, record_id: RecordId) -> Resul
 
 async fn open_file_range(
     storage: &StorageProvider,
-    file_id: LogFileId,
     range: LogFileRange,
 ) -> Result<impl Stream<Item = Result<Vec<u8>>> + Send + use<>> {
+    let file_id = range.log_file_id();
     let zero = LogFileOffset::new(0);
     let (start_offset, end_offset) = match range {
         LogFileRange::FileRange {
             start_offset,
             end_offset,
+            ..
         } => (start_offset, end_offset),
-        LogFileRange::FilePrefix { end_offset } => (zero, end_offset),
-        LogFileRange::FilePostfix { start_offset } => (
+        LogFileRange::FilePrefix { end_offset, .. } => (zero, end_offset),
+        LogFileRange::FilePostfix { start_offset, .. } => (
             start_offset,
             read_index_end(storage, file_id.last_record_id()).await?,
         ),
-        LogFileRange::EntireFile => (
+        LogFileRange::EntireFile { .. } => (
             zero,
             read_index_end(storage, file_id.last_record_id()).await?,
         ),

@@ -231,10 +231,11 @@ checkpoint represents.
 checkpoint's certified range and checks the storage it needs to serve the
 request. An unavailable log or index, or an inconsistent index boundary, fails
 the read. The reader resolves byte boundaries from dense index entries and
-opens log files lazily as the range advances. For a whole file or a file
-postfix followed by another file, the assigned last record's index entry
-determines that file's exclusive end. The requested last record determines the
-final file's exclusive end. This keeps the result stable when a log later grows.
+opens log files lazily. Each [`LogFileRange`] identifies the file and its
+requested byte span. For a whole file or postfix followed by another file, the
+assigned last record's index entry determines that file's exclusive end. The
+requested last record determines the final file's exclusive end. This keeps
+the result stable when a log later grows.
 
 The appending writer tracks buffered, flushed, and synchronized progress.
 Separate file handles observe data only after it reaches the destination.

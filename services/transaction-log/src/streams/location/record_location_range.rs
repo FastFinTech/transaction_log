@@ -112,7 +112,7 @@ impl RecordLocationRange {
         Ok(Self { start, end })
     }
 
-    /// Iterates over `(log_file_id, range)` in ascending file-number order.
+    /// Yields a [`LogFileRange`] per file, in ascending file-number order.
     ///
     /// One file yields [`LogFileRange::FileRange`], including a single-record
     /// request. Multiple files yield a [`LogFileRange::FilePostfix`], zero or
@@ -124,7 +124,7 @@ impl RecordLocationRange {
     /// one file per item. It works across the full sequence domain without
     /// materializing that range. It remains exhausted after the last file, even
     /// at [`super::LogFileNumber::MAX`], and never increments the final record ID.
-    pub fn iter(self) -> impl FusedIterator<Item = (LogFileId, LogFileRange)> {
+    pub fn iter(self) -> impl FusedIterator<Item = LogFileRange> {
         let first = self.start.log_file_id();
         let last = self.end.log_file_id();
         std::iter::successors(Some(first), move |file| {
@@ -135,24 +135,26 @@ impl RecordLocationRange {
                 Some(file.next())
             }
         })
-        .map(move |file| {
-            let range = if first == last {
+        .map(move |file_id| {
+            if first == last {
                 LogFileRange::FileRange {
+                    file_id,
                     start_offset: self.start.offset(),
                     end_offset: self.end.offset(),
                 }
-            } else if file == first {
+            } else if file_id == first {
                 LogFileRange::FilePostfix {
+                    file_id,
                     start_offset: self.start.offset(),
                 }
-            } else if file == last {
+            } else if file_id == last {
                 LogFileRange::FilePrefix {
+                    file_id,
                     end_offset: self.end.offset(),
                 }
             } else {
-                LogFileRange::EntireFile
-            };
-            (file, range)
+                LogFileRange::EntireFile { file_id }
+            }
         })
     }
 }
@@ -206,6 +208,10 @@ mod tests {
     };
     use crate::streams::LogFileNumber;
 
+    fn file_id(stream_id: StreamId, file_number: u64) -> LogFileId {
+        LogFileId::new(stream_id, LogFileNumber::new(file_number).unwrap())
+    }
+
     #[test]
     fn equal_ids_locate_one_record_including_empty_and_maximum_payloads() {
         for (stream_id, sequence, start, end, file_number) in [
@@ -224,7 +230,7 @@ mod tests {
             let start_location = RecordStartLocation::new(id, LogFileOffset::new(start));
             let end_location = RecordEndLocation::new(id, LogFileOffset::new(end));
             let location = RecordLocationRange::new(start_location, end_location).unwrap();
-            let file_id = LogFileId::new(stream_id, LogFileNumber::new(file_number).unwrap());
+            let file_id = file_id(stream_id, file_number);
 
             assert_eq!(location.start(), start_location);
             assert_eq!(location.end(), end_location);
@@ -232,13 +238,11 @@ mod tests {
             assert_eq!(location.end().log_file_id(), file_id);
             assert_eq!(
                 location.iter().collect::<Vec<_>>(),
-                [(
+                [LogFileRange::FileRange {
                     file_id,
-                    LogFileRange::FileRange {
-                        start_offset: LogFileOffset::new(start),
-                        end_offset: LogFileOffset::new(end)
-                    }
-                ),]
+                    start_offset: LogFileOffset::new(start),
+                    end_offset: LogFileOffset::new(end),
+                }]
             );
         }
     }
@@ -255,13 +259,11 @@ mod tests {
         .unwrap();
         assert_eq!(
             location.iter().collect::<Vec<_>>(),
-            [(
-                LogFileId::new(StreamId::MIN, LogFileNumber::new(1).unwrap()),
-                LogFileRange::FileRange {
-                    start_offset: LogFileOffset::new(160),
-                    end_offset: LogFileOffset::new(336)
-                }
-            ),]
+            [LogFileRange::FileRange {
+                file_id: file_id(StreamId::MIN, 1),
+                start_offset: LogFileOffset::new(160),
+                end_offset: LogFileOffset::new(336),
+            }]
         );
     }
 
@@ -275,30 +277,23 @@ mod tests {
             RecordEndLocation::new(end, LogFileOffset::new(32)),
         )
         .unwrap();
-        let actual: Vec<_> = location
-            .iter()
-            .map(|(id, range)| {
-                assert_eq!(id.stream_id(), stream_id);
-                (id.file_number().get(), range)
-            })
-            .collect();
         assert_eq!(
-            actual,
+            location.iter().collect::<Vec<_>>(),
             [
-                (
-                    0,
-                    LogFileRange::FilePostfix {
-                        start_offset: LogFileOffset::new(1_599_968)
-                    }
-                ),
-                (1, LogFileRange::EntireFile),
-                (2, LogFileRange::EntireFile),
-                (
-                    3,
-                    LogFileRange::FilePrefix {
-                        end_offset: LogFileOffset::new(32)
-                    }
-                ),
+                LogFileRange::FilePostfix {
+                    file_id: file_id(stream_id, 0),
+                    start_offset: LogFileOffset::new(1_599_968),
+                },
+                LogFileRange::EntireFile {
+                    file_id: file_id(stream_id, 1),
+                },
+                LogFileRange::EntireFile {
+                    file_id: file_id(stream_id, 2),
+                },
+                LogFileRange::FilePrefix {
+                    file_id: file_id(stream_id, 3),
+                    end_offset: LogFileOffset::new(32),
+                },
             ]
         );
         assert_eq!(location.end().offset(), LogFileOffset::new(32));
@@ -314,25 +309,17 @@ mod tests {
             RecordEndLocation::new(end, LogFileOffset::new(16)),
         )
         .unwrap();
-        let actual: Vec<_> = location
-            .iter()
-            .map(|(id, range)| (id.file_number().get(), range))
-            .collect();
         assert_eq!(
-            actual,
+            location.iter().collect::<Vec<_>>(),
             [
-                (
-                    0,
-                    LogFileRange::FilePostfix {
-                        start_offset: LogFileOffset::new(1_599_984)
-                    }
-                ),
-                (
-                    1,
-                    LogFileRange::FilePrefix {
-                        end_offset: LogFileOffset::new(16)
-                    }
-                ),
+                LogFileRange::FilePostfix {
+                    file_id: file_id(StreamId::MIN, 0),
+                    start_offset: LogFileOffset::new(1_599_984),
+                },
+                LogFileRange::FilePrefix {
+                    file_id: file_id(StreamId::MIN, 1),
+                    end_offset: LogFileOffset::new(16),
+                },
             ]
         );
     }
@@ -343,29 +330,23 @@ mod tests {
         for (last_sequence, expected) in [
             (
                 99_999,
-                vec![(
-                    0,
-                    LogFileRange::FileRange {
-                        start_offset: LogFileOffset::new(0),
-                        end_offset: LogFileOffset::new(1_600_000),
-                    },
-                )],
+                vec![LogFileRange::FileRange {
+                    file_id: file_id(StreamId::MIN, 0),
+                    start_offset: LogFileOffset::new(0),
+                    end_offset: LogFileOffset::new(1_600_000),
+                }],
             ),
             (
                 199_999,
                 vec![
-                    (
-                        0,
-                        LogFileRange::FilePostfix {
-                            start_offset: LogFileOffset::new(0),
-                        },
-                    ),
-                    (
-                        1,
-                        LogFileRange::FilePrefix {
-                            end_offset: LogFileOffset::new(1_600_000),
-                        },
-                    ),
+                    LogFileRange::FilePostfix {
+                        file_id: file_id(StreamId::MIN, 0),
+                        start_offset: LogFileOffset::new(0),
+                    },
+                    LogFileRange::FilePrefix {
+                        file_id: file_id(StreamId::MIN, 1),
+                        end_offset: LogFileOffset::new(1_600_000),
+                    },
                 ],
             ),
         ] {
@@ -375,11 +356,7 @@ mod tests {
                 RecordEndLocation::new(end, LogFileOffset::new(1_600_000)),
             )
             .unwrap();
-            let actual: Vec<_> = location
-                .iter()
-                .map(|(id, range)| (id.file_number().get(), range))
-                .collect();
-            assert_eq!(actual, expected);
+            assert_eq!(location.iter().collect::<Vec<_>>(), expected);
         }
     }
 
@@ -397,24 +374,22 @@ mod tests {
         .unwrap();
         let mut iter = location.iter();
         assert_eq!(
-            iter.next().unwrap().0.file_number().get(),
+            iter.next().unwrap().log_file_id().file_number().get(),
             184_467_440_737_094
         );
         assert_eq!(
             iter.next(),
-            Some((
-                LogFileId::new(StreamId::MAX, LogFileNumber::MAX),
-                LogFileRange::FilePrefix {
-                    end_offset: LogFileOffset::new(825_856)
-                }
-            ))
+            Some(LogFileRange::FilePrefix {
+                file_id: LogFileId::new(StreamId::MAX, LogFileNumber::MAX),
+                end_offset: LogFileOffset::new(825_856),
+            })
         );
         for _ in 0..3 {
             assert_eq!(iter.next(), None);
         }
         assert_eq!(location.iter().count(), 2);
         assert_eq!(
-            location.iter().nth(1).unwrap().0.file_number(),
+            location.iter().nth(1).unwrap().log_file_id().file_number(),
             LogFileNumber::MAX
         );
     }
@@ -430,22 +405,20 @@ mod tests {
         .unwrap();
         // There are 184,467,440,737,096 files in the assigned range. Constructing
         // it and taking three items must not enumerate or allocate all of them.
-        let first_three: Vec<_> = location
-            .iter()
-            .take(3)
-            .map(|(id, range)| (id.file_number().get(), range))
-            .collect();
+        let first_three: Vec<_> = location.iter().take(3).collect();
         assert_eq!(
             first_three,
             [
-                (
-                    0,
-                    LogFileRange::FilePostfix {
-                        start_offset: LogFileOffset::new(0)
-                    }
-                ),
-                (1, LogFileRange::EntireFile),
-                (2, LogFileRange::EntireFile),
+                LogFileRange::FilePostfix {
+                    file_id: file_id(StreamId::MIN, 0),
+                    start_offset: LogFileOffset::new(0),
+                },
+                LogFileRange::EntireFile {
+                    file_id: file_id(StreamId::MIN, 1),
+                },
+                LogFileRange::EntireFile {
+                    file_id: file_id(StreamId::MIN, 2),
+                },
             ]
         );
         assert_eq!(

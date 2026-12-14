@@ -15,7 +15,7 @@ appends, recovery and [historical reads](crate::streams#historical-reads-and-liv
 | [`RecordStartLocation`] | Pair a record ID with its inclusive byte start. |
 | [`RecordEndLocation`] | Pair a record ID with its exclusive byte end, after the CRC trailer. |
 | [`RecordLocationRange`] / [`RecordLocationRangeError`] | Check the relationship between outer endpoints and enumerate the required file portions. |
-| [`LogFileRange`] | Describe an explicit byte span, a file prefix, a file postfix or an entire file. |
+| [`LogFileRange`] | Identify a log file and describe an explicit byte span, prefix, postfix or the whole file. |
 
 [`RecordId`](transaction_log_exports::RecordId) and
 [`RecordLength`](transaction_log_exports::RecordLength) come from the shared
@@ -57,7 +57,8 @@ offsets belong to different files, so the final offset can be smaller:
 
 ```rust
 use transaction_log::streams::{
-    LogFileOffset, LogFileRange, RecordEndLocation, RecordLocationRange, RecordStartLocation,
+    LogFileId, LogFileNumber, LogFileOffset, LogFileRange, RecordEndLocation, RecordLocationRange,
+    RecordStartLocation,
 };
 use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
@@ -65,15 +66,20 @@ let id = |sequence| RecordId::new(StreamId::MIN, SequenceNumber::new(sequence));
 let start = RecordStartLocation::new(id(99_998), LogFileOffset::new(6_000_000));
 let end = RecordEndLocation::new(id(300_001), LogFileOffset::new(128));
 let range = RecordLocationRange::new(start, end)?;
-let portions: Vec<_> = range.iter()
-    .map(|(file, portion)| (file.file_number().get(), portion))
-    .collect();
+let portions: Vec<_> = range.iter().collect();
+let file = |number| LogFileId::new(StreamId::MIN, LogFileNumber::new(number).unwrap());
 
 assert_eq!(portions, [
-    (0, LogFileRange::FilePostfix { start_offset: LogFileOffset::new(6_000_000) }),
-    (1, LogFileRange::EntireFile),
-    (2, LogFileRange::EntireFile),
-    (3, LogFileRange::FilePrefix { end_offset: LogFileOffset::new(128) }),
+    LogFileRange::FilePostfix {
+        file_id: file(0),
+        start_offset: LogFileOffset::new(6_000_000),
+    },
+    LogFileRange::EntireFile { file_id: file(1) },
+    LogFileRange::EntireFile { file_id: file(2) },
+    LogFileRange::FilePrefix {
+        file_id: file(3),
+        end_offset: LogFileOffset::new(128),
+    },
 ]);
 # Ok::<(), transaction_log::streams::RecordLocationRangeError>(())
 ```
@@ -248,8 +254,9 @@ record, represented by their outer byte boundaries. Equal IDs describe one whole
 record. It rejects different streams, decreasing sequences, a zero end offset,
 and an end at or before the start within the same file.
 
-Its [`iter()`](RecordLocationRange::iter) yields `(LogFileId, LogFileRange)` pairs
-in file-number order:
+Its [`iter()`](RecordLocationRange::iter) yields [`LogFileRange`] values in
+file-number order. Each variant carries its `file_id` and any explicit offsets.
+Use [`LogFileRange::log_file_id`] to get the ID regardless of the variant.
 
 | Part of the request | Portion | Byte boundaries |
 | --- | --- | --- |
@@ -275,8 +282,8 @@ The other error variants retain the conflicting stream IDs or sequences.
 
 These checks establish the relationships required for enumeration, but do not
 match offsets to encoded sizes, readable file extents or actual record boundaries.
-A directly constructed `LogFileRange` stores its variant and offsets without
-those relationship checks; its owner must establish their validity.
+A directly constructed `LogFileRange` stores the supplied file ID and explicit
+offsets. Its owner must establish that they describe a valid span of that file.
 
 **Explicit and unresolved bounds.** The iterator preserves both outer offsets,
 even if they coincide with whole-file boundaries. Two adjacent files need no
