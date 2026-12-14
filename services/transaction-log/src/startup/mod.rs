@@ -49,7 +49,11 @@ pub async fn startup() -> Result<Vec<InitializedStream>> {
         let listener = TcpListener::bind(CLUSTER_LISTEN_ADDR)
             .await
             .with_context(|| format!("binding the cluster listener at {CLUSTER_LISTEN_ADDR}"))?;
-        axum::serve(listener, cluster_routes(*configuration.cluster_id())).await?;
+        axum::serve(
+            listener,
+            cluster_routes(*configuration.cluster_id(), storage),
+        )
+        .await?;
     }
     Ok(streams)
 }

@@ -2,14 +2,14 @@
 
 Startup checks the operator's clustering settings against stored deployment
 metadata and establishes identity for fresh storage. It then recovers local
-streams and serves the cluster ID endpoint on clustered nodes. The executable
-currently prints its version and exits.
+streams and serves the cluster ID and checkpoint endpoints on clustered nodes.
+The executable currently prints its version and exits.
 
 ## Types and modules
 
 | Item | Responsibility |
 | --- | --- |
-| [`startup()`] | Confirm local deployment settings, recover local streams, and serve the cluster ID endpoint on clustered nodes. |
+| [`startup()`] | Confirm local deployment settings, recover local streams, and serve cluster metadata on clustered nodes. |
 | [`Options`](crate::configuration::Options) | Parse operator inputs from CLI arguments, environment variables and a caller-supplied document. |
 | [`StorageConfiguration`](crate::configuration::StorageConfiguration) | Validate that the absolute storage root refers to an existing directory. |
 | [`ClusteringMode`](crate::configuration::ClusteringMode) | Represent the requested deployment mode and its validated membership, if clustered. |
@@ -62,10 +62,13 @@ Standalone startup completes after local recovery and returns the vector.
 ### Clustered startup
 
 After local recovery, an established master or replica binds `0.0.0.0:8081`
-and awaits the Axum server with the recovered file pairs open. Startup returns
-the vector when the server finishes successfully. Bind and server errors
-propagate to the caller. A later startup can use the published settings and
-UUID after a bind failure. See the [cluster ID route](crate::clustering#cluster-id-route).
+and awaits the Axum server with the recovered file pairs open. The router
+shares startup's storage provider and reads published checkpoints for the
+checkpoint route. Startup returns the vector when the server finishes
+successfully. Bind and server errors propagate to the caller. A later startup
+can use the published settings and UUID after a bind failure. See the
+[cluster ID route](crate::clustering#cluster-id-route) and the
+[checkpoint snapshot route](crate::clustering#stream-checkpoint-snapshot-route).
 
 Peer-history reconciliation remains a separate planned stage for command
 admission that needs all three members' durable histories.

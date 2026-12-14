@@ -1,16 +1,19 @@
 # Clustering
 
-The HTTP router reports a node's established UUID for a fixed-membership cluster.
-Peer handshakes, replication and readiness are planned.
+The HTTP router serves a node's established UUID and recovered stream
+checkpoints for a fixed-membership cluster. Peer handshakes, replication and
+readiness are planned.
 
 ## Types and modules
 
 | Item | Responsibility |
 | --- | --- |
-| [`cluster_routes()`] | Build the HTTP router with an established cluster UUID. |
-| [`ClusterClient`] | Own the shared HTTP transport and the configured master's URL. |
+| [`cluster_routes()`] | Build the HTTP router with the established cluster UUID and shared storage provider. |
+| [`ClusterClient`] | Own the shared HTTP transport and the configured URLs for all cluster members. |
 | [`MasterClient`] | Expose master-specific operations through a borrowed cluster client. |
+| [`ReplicaClient`] | Fetch a replica's stream checkpoint snapshot through a borrowed cluster client. |
 | [`models`] | Define the Serde request and response types shared by the HTTP client and handlers. |
+| [`GetStreamCheckpointsRequest`](models::GetStreamCheckpointsRequest) / [`GetStreamCheckpointsResponse`](models::GetStreamCheckpointsResponse) | Identify the cluster and carry a peer's recovered stream checkpoint snapshot. |
 | [`Options`](crate::configuration::Options) | Operator inputs for startup. |
 | [`ClusteringConfiguration`](crate::configuration::ClusteringConfiguration) | Established deployment settings and the supplied UUID. |
 | [`StorageProvider`](crate::storage::StorageProvider) | Read and publish established deployment settings and checkpoints. |
@@ -40,25 +43,76 @@ The route path allows a fresh replica to address the master before learning its
 UUID. Startup serves the route after establishing or validating the node's
 configuration. See [startup behavior](crate::startup#behavior-and-guarantees).
 
+### Stream checkpoint snapshot route
+
+The bodyless `GET /cluster/{cluster_id}/checkpoints` reads the published stream
+checkpoints after local recovery. The path supplies the cluster ID to
+[`GetStreamCheckpointsRequest`](models::GetStreamCheckpointsRequest).
+
+```json
+{ "cluster_id": "12345678-9abc-def0-1234-56789abcdef0" }
+```
+
+HTTP 200 carries a [`GetStreamCheckpointsResponse`](models::GetStreamCheckpointsResponse)
+with the peer's published [`StreamCheckpoint`](crate::streams::StreamCheckpoint)
+values in ascending stream ID order. Each checkpoint uses the existing record
+ID and byte position representation, including its stream ID.
+
+```json
+{
+  "checkpoints": [
+    {
+      "end": {
+        "record_id": { "stream_id": 7, "sequence_number": 0 },
+        "position": 16
+      }
+    }
+  ]
+}
+```
+
+`checkpoints` is required. Omitted stream IDs represent empty recovered streams,
+so a peer with no recovered records sends `{"checkpoints":[]}`. Sequence zero
+identifies a record. The models reject duplicate stream IDs and unknown fields.
+
+| Status | Meaning |
+| --- | --- |
+| 400 | The cluster UUID in the path is malformed. |
+| 404 | The requested cluster UUID differs from the established UUID. |
+| 500 | A checkpoint read failed or a decoded checkpoint identifies a different stream from its storage path. |
+
+Startup gives the router its shared [`StorageProvider`](crate::storage::StorageProvider).
+The handler checks the requested UUID before reading storage, then reads each
+stream's published checkpoint in order. The snapshot carries the values read
+from individual files. Lag recovery coordination remains planned.
+
 ### Cluster client
 
-`ClusterClient::new` takes the validated membership. Its `master()` method
-returns a [`MasterClient`] that borrows the cluster client. `MasterClient::get_cluster_id()`
-sends a direct `GET /cluster/id` request to the derived master hostname on port
-`8081`, with a 10-second timeout. It requires HTTP 200 and a JSON body of at most
-4 KiB that decodes as `GetClusterIdResponse`. Redirect status codes fail the lookup.
-Deployment DNS and routing determine which node supplies the UUID. Peer
-authentication and version negotiation remain planned.
+`ClusterClient::new` derives the master and replica URLs from the validated
+membership. Its `master()` method returns a [`MasterClient`] that borrows the
+cluster client. `MasterClient::get_cluster_id()` requests `GET /cluster/id` and
+decodes `GetClusterIdResponse` from a JSON body of at most 4 KiB.
+
+`replica1()` and `replica2()` return a borrowed [`ReplicaClient`] for the
+selected node. `ReplicaClient::get_stream_checkpoints(cluster_id)` requests
+`GET /cluster/{cluster_id}/checkpoints` and decodes
+[`GetStreamCheckpointsResponse`](models::GetStreamCheckpointsResponse) from a
+JSON body of at most 512 KiB. This limit accommodates a checkpoint for each
+of the 4,096 streams in the service's JSON representation.
+
+Both queries send a direct request to the selected hostname on port `8081`,
+use a 10-second timeout, and require HTTP 200. Redirect status codes fail the
+lookup. Deployment DNS and routing determine which node supplies the response.
+Peer authentication and version negotiation remain planned.
 
 <details>
 <summary>Design and maintenance notes</summary>
 
 The shared Serde model defines the JSON shape for the handler and client.
 `ClusterClient` owns the JSON GET helper. It checks the HTTP status and applies
-the body limit with `axum::body::to_bytes` before deserializing the response.
-`MasterClient` supplies the target and response model, then extracts the UUID.
-Future replica operations can reuse this transport through their own
-role-specific views.
+the operation's body limit with `axum::body::to_bytes` before deserializing the
+response. The borrowed clients select the target and response model while
+reusing the same HTTP transport.
 
 **Planned session contract.** All three members connect and resynchronize before
 command admission. Losing either replica ends the operating session; reconnects
@@ -91,5 +145,9 @@ cargo rustdoc -p transaction-log --bin transaction-log --locked -- -D warnings
 ```
 
 HTTP tests check the literal JSON object, typed UUID decoding, and rejection of
-invalid or oversized response bodies. Configuration and storage tests cover
-parsed options, validated cluster values and persisted metadata.
+invalid or oversized response bodies. Checkpoint route tests use loopback HTTP
+to exercise sparse responses and error statuses. Replica client tests exercise
+both replica endpoints and decoding a full snapshot larger than 4 KiB.
+Checkpoint model tests check the literal JSON shapes, including sequence zero
+and the empty snapshot. Configuration and storage tests cover parsed options,
+validated cluster values and persisted metadata.
