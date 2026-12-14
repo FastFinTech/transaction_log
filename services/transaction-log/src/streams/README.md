@@ -1,10 +1,10 @@
 # Stream operations
 
 Recover a stream's persisted log/index files, publish its recovery checkpoint and
-continue ordered appends through an owned active pair. The module also supplies
-the typed locations and progress boundaries shared by writing, recovery and future
-reads. Startup runs local per-stream recovery in parallel. Paired writing is
-implemented, while peer-history reconciliation, live rotation and query serving
+continue ordered appends through an owned active pair. The module supplies typed
+locations and progress boundaries and streams historical record ranges up to a
+published checkpoint. Startup runs local per-stream recovery in parallel.
+Peer-history reconciliation, live rotation and application-facing queries
 remain planned.
 
 ## Types and modules
@@ -18,6 +18,7 @@ remain planned.
 | [`IndexedLogValidator`] / [`ValidatedFilePair`] | Recover one existing pair and return its endpoint, plus append-positioned handles when partial. |
 | [`IndexWriter`] | Buffer and output dense index offsets, shared by normal appends and index repair. |
 | [`validation`] / [`ValidationFile`] | Focused log/index recovery and shared file capabilities for inspection, repair and synchronization. |
+| [`historical_read`](#historical-reads-and-live-delivery) | Resolve and stream the encoded record range covered by a published checkpoint. |
 
 The component specifications explain [paired writing](self::indexed_log_writer),
 [initialization](self::stream_initializer), [pair recovery](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/validation/indexed_log_validator/README.md)
@@ -211,43 +212,37 @@ Loading metadata alone does not make the stream ready.
 
 ### Historical reads and live delivery
 
-Historical queries, live subscriptions and progress reporting are planned. The
-writer already exposes flushed and durable progress. The future writer protocol
-reports advancing checkpoints once per second for every stream that connected writer
-has locked for write access; it does not acknowledge individual writes. The serving
-owner must define which persistence boundary the reported checkpoint represents.
+Cluster historical pulls read an inclusive record range covered by the stream's
+published checkpoint. A missing checkpoint or a requested end beyond it makes
+the range unavailable. Reads use independent read-only log and index handles
+with their own cursors. The body yields chunks of up to 64 KiB from the exact
+encoded byte spans and reports an error if a file ends early. The cluster listener
+provides the [historical pull route](crate::clustering#historical-record-pull).
+
+Application-facing historical queries, live subscriptions and progress
+reporting are planned. The future writer protocol reports advancing checkpoints
+once per second for every stream that connected writer has locked for write
+access. The serving owner must define which persistence boundary that reported
+checkpoint represents.
 
 <details>
 <summary>Design and maintenance notes</summary>
 
-**A published prefix defines availability.** Historical requests need a contiguous
-prefix of validated, fully indexed records. Recovery can establish a durable
-boundary, while a writer's flushed boundary may permit newer data through normal
-cached local-file I/O before durable synchronization. Application-buffered bytes
-are not visible through separate read handles. The serving policy chooses between
-these boundaries; the writer imposes neither.
+**A published prefix defines availability.** The historical reader uses the
+checkpoint's certified range and checks the storage it needs to serve the
+request. An unavailable log or index, or an inconsistent index boundary, fails
+the read. The reader resolves byte boundaries from dense index entries and
+opens log files lazily as the range advances. For a whole file or a file
+postfix followed by another file, the assigned last record's index entry
+determines that file's exclusive end. The requested last record determines the
+final file's exclusive end. This keeps the result stable when a log later grows.
 
-Historical queries use independent read-only log/index handles with their own
-cursors and compatible sharing. Live delivery is independent of these file
-components. The published prefix accounts for preceding files and startup readiness;
-a loaded checkpoint alone is insufficient when required indexes are unavailable
-or inconsistent. Raw index length is not a publication marker: a concurrent reader
-can encounter a partially written final eight-byte entry.
-
-Each request fixes its end before copying instead of chasing a growing EOF. The
-planned writer status report includes advancing checkpoints for all streams locked
-by that writer. These checkpoints may lag received or appended data. Separately,
-any future read status must report only the **last queryable sequence number**.
-Absence is explicit when no queryable prefix exists; a recovering stream cannot
-advertise an unready checkpoint.
-
-That status is a snapshot of one replica. Every request still checks its range
-against that replica's ready prefix; an earlier status response proves neither
-another replica's readiness nor continued retention of old files. Requests beyond
-the limit cannot be reported as successful shortened ranges. Whether they fail as
-unavailable or explicitly wait, and the endpoint name and wire response, remain
-future protocol decisions. No payload cache or serving API is implemented on the
-stream components.
+The appending writer tracks buffered, flushed, and synchronized progress.
+Separate file handles observe data only after it reaches the destination.
+The published checkpoint bounds this route. The policy for exposing newer
+flushed data to application queries remains planned. A read-status response
+would describe the last queryable sequence on one replica at that moment.
+Each request independently checks the published prefix and the required files.
 
 </details>
 

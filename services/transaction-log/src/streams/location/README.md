@@ -2,8 +2,7 @@
 
 Identify a stream's log files, track record byte boundaries, and split a record
 range into the portions needed from each file. These typed values support indexed
-appends and recovery; resolving historical read requests from indexes remains
-planned.
+appends, recovery and [historical reads](crate::streams#historical-reads-and-live-delivery).
 
 ## Types and modules
 
@@ -79,10 +78,10 @@ assert_eq!(portions, [
 # Ok::<(), transaction_log::streams::RecordRangeLocationError>(())
 ```
 
-Collecting makes the four results easy to inspect here; callers can consume the
-iterator one file at a time without allocating a list. A future reader must
-resolve the missing file ends from validated storage. The explicit final end
-stays fixed even if newer records are appended after the request is resolved.
+Collecting makes the four results easy to inspect here. Callers can consume the
+iterator one file at a time without allocating a list. The historical reader
+resolves those file ends from the dense index. The explicit final end stays
+fixed even if newer records are appended after the request is resolved.
 
 </details>
 
@@ -291,18 +290,16 @@ model; sequence zero is never a sentinel. A single-file span can contain many
 records and exceed the maximum encoded length of one record.
 
 Intermediate byte ends stay unresolved because a record count does not determine
-a file's length. The future reader must establish the complete validated extent
-of each file's assigned records instead of guessing a maximum byte size or copying
-an unvalidated physical tail. The final end remains bounded by the supplied
-endpoint even when newer records exist.
+a file's length. The historical reader looks up the last assigned record's
+exclusive end in the dense index for each of these files. The final end remains
+bounded by the supplied endpoint even when newer records exist.
 
 The range stores only two endpoints and exposes them through copy getters;
 inspection of IDs, files and positions stays on those endpoint types. Iteration
 owns copies, advances one file per item, stops before the last successor, and
-remains exhausted. It does not open, seek, validate, copy or synchronize files.
-Historical lookup and coordination of live read/write handles remain future
-integration work. That layer must preserve the resolved readable boundaries
-while consuming the range.
+remains exhausted. File operations belong to the historical reader, which
+preserves the resolved readable boundaries when consuming the range.
+Coordination of live read/write handles remains future integration work.
 
 </details>
 

@@ -554,8 +554,9 @@ obtains handles through the provider, checks the untrusted suffix, removes
 corrupt tails, repairs its index and returns a synchronized endpoint, plus
 append-positioned file handles when partial.
 
-Handle caching, coordination with independent readers, historical/sealed-file
-reads and live file rotation remain planned.
+The stream reader opens independent read-only handles for checkpoint-bounded
+historical ranges. Handle caching, coordination with live readers and live file
+rotation remain planned.
 Checkpoint persistence and fresh log/index-pair creation are implemented;
 the per-stream initializer advances recovered checkpoints after validation and
 cleanup, before preparing the active pair. `prepare_active_pair` retains

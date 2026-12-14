@@ -1,8 +1,8 @@
 # Clustering
 
-The HTTP router serves a node's established UUID and recovered stream
-checkpoints for a fixed-membership cluster. Peer handshakes, replication and
-readiness are planned.
+The HTTP router serves a node's established UUID, recovered stream checkpoints
+and encoded historical record ranges for a fixed-membership cluster. Peer
+handshakes, replication and readiness are planned.
 
 ## Types and modules
 
@@ -115,16 +115,27 @@ is at or before the end sequence. Both endpoints are included.
 
 The bodyless GET uses
 `/cluster/{cluster_id}/streams/{stream_id}/records/{start_sequence}/{end_sequence}`
-and sends `Accept: application/octet-stream`. HTTP 200 supplies a stream of
-existing [encoded records](transaction_log_exports::record). The client returns
-a [`RecordReader`](transaction_log_exports::RecordReader) that reads the HTTP
-body incrementally and validates framing and CRC. The caller verifies the
-stream ID, sequence continuity, and completeness of the requested range before
-accepting the transfer as complete.
+and sends `Accept: application/octet-stream`. An established cluster listener
+checks the requested UUID before reading storage and bounds the range by the
+stream's published checkpoint. HTTP 200 supplies the requested
+[encoded records](transaction_log_exports::record) as `application/octet-stream`.
+
+| Status | Meaning |
+| --- | --- |
+| 400 | A path parameter is malformed or the sequence range is reversed. |
+| 404 | The cluster UUID differs, the stream has no published checkpoint, or the range ends beyond the checkpoint. |
+| 500 | Reading the checkpoint or resolving its certified range failed before headers were sent. |
+
+The client returns a [`RecordReader`](transaction_log_exports::RecordReader)
+that reads the body incrementally and validates framing and CRC. A storage
+failure after headers are sent terminates the body with an error. The caller
+verifies the stream ID, sequence continuity, and completeness of the requested
+range before accepting the transfer as complete.
 
 Historical pulls have connection and read-stall timeouts. Transfers can
-continue while the body makes progress. The server route and storage range
-reading remain planned.
+continue while the body makes progress. See
+[historical reads](crate::streams#historical-reads-and-live-delivery) for the
+storage and streaming boundaries.
 
 <details>
 <summary>Design and maintenance notes</summary>
@@ -171,5 +182,6 @@ invalid or oversized response bodies. Checkpoint route tests use loopback HTTP
 to exercise sparse responses and error statuses. Replica client tests exercise
 both replica endpoints and decoding a full snapshot larger than 4 KiB.
 Checkpoint model tests check the literal JSON shapes, including sequence zero
-and the empty snapshot. Configuration and storage tests cover parsed options,
-validated cluster values and persisted metadata.
+and the empty snapshot. Historical pull tests exercise the route's range and
+checkpoint checks and the encoded response. Configuration and storage tests
+cover parsed options, validated cluster values and persisted metadata.

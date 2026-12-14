@@ -8,7 +8,7 @@ use super::LogFilePosition;
 /// zero is the implicit file start.
 ///
 /// A postfix or entire file ends at the complete, validated end of the file's
-/// assigned records. The future reader must resolve that boundary from trusted
+/// assigned records. The reader resolves that boundary from trusted
 /// file/index metadata. It must not substitute a guessed maximum byte size or
 /// an unvalidated physical EOF. This enum performs no file I/O or validation.
 ///

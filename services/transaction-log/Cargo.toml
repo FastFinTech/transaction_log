@@ -13,7 +13,7 @@ reqwest = { workspace = true, features = ["stream"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["fs", "net"] }
+tokio = { workspace = true, features = ["fs", "io-util", "net"] }
 tokio-util = { workspace = true, features = ["io"] }
 transaction-log-exports = { path = "../transaction-log-exports" }
 uuid = { workspace = true, features = ["v4"] }

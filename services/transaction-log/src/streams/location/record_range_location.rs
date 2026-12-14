@@ -15,7 +15,7 @@ use super::{
 /// each position is relative to its own endpoint's file, not to the whole stream.
 ///
 /// [`Self::iter`] lazily describes each file's portion, leaving intermediate file
-/// ends for the future reader to resolve. No file list, index data or file handle
+/// ends for the reader to resolve. No file list, index data or file handle
 /// is retained. Construction and iteration allocate nothing and perform no I/O.
 ///
 /// This is immutable location metadata, not proof of stored record validity or
