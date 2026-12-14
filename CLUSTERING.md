@@ -83,6 +83,10 @@ A failed first UUID lookup leaves the replica unassigned. Storage provider
 construction may initialize stream directories before startup loads the saved
 settings. See the [startup configuration step](services/transaction-log/src/startup/README.md).
 
+After confirming local settings, each node recovers its local streams before
+opening the cluster listener. See
+[local stream recovery](services/transaction-log/src/startup/README.md#local-stream-recovery).
+
 Accept clustering connections and reconcile durable histories before admitting
 command handlers. Readiness requires all three fixed members to be connected
 and their histories reconciled.

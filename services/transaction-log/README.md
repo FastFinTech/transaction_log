@@ -10,7 +10,7 @@ prints its version and exits.
 
 | Module | Responsibility |
 | --- | --- |
-| [`startup`] | Check stored deployment settings, establish local identity and run the cluster ID listener. |
+| [`startup`] | Establish local identity, recover local streams, and run the cluster ID listener for clustered nodes. |
 | [`configuration`] | Operator options and validated storage and clustering settings. |
 | [`storage`] | Directory layout, file acquisition, discovery, removal and metadata persistence. |
 | [`streams`] | Typed locations, ordered paired appends, recovery and checkpoint advancement. |
@@ -35,9 +35,10 @@ a caller-supplied document. [`storage::StorageProvider`] reads and writes
 established [`configuration::ClusteringConfiguration`] records and stream
 checkpoints. [`startup`] checks stored settings, creates a UUID for fresh
 standalone and master deployments, and obtains the master's UUID for a fresh
-replica. After confirming a clustered node's UUID, startup serves the cluster
-ID endpoint. Stream recovery during startup and executable integration remain
-planned.
+replica. After confirming local settings, startup recovers every stream in
+parallel. A standalone node returns the active file pairs at that point. A
+clustered node first serves the cluster ID endpoint with its recovered pairs
+open. Peer-history reconciliation and executable integration remain planned.
 
 The planned writer protocol grants a connected application write access to
 selected streams and reports their advancing checkpoints once per second. It
@@ -60,8 +61,9 @@ automated assignment and version handshakes are not implemented.
 configuration and checkpoints, while the stream initializer recovers one stream,
 cleans later pairs, publishes recovered progress and returns an active pair. Its
 result can become an indexed writer without I/O. These APIs are usable independently
-of the executable scaffold. Scheduling, live rotation, historical queries, client
-admission, networking and replication still require application integration.
+of the executable scaffold. Durability scheduling, live rotation, historical
+queries, client admission, networking and replication still require application
+integration.
 
 </details>
 

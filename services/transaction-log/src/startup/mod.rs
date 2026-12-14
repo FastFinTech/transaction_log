@@ -1,11 +1,15 @@
 #![doc = include_str!("README.md")]
 #![deny(missing_docs)]
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::{
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::Arc,
+};
 
 use anyhow::{Context, Result, bail, ensure};
 use conf::Conf;
-use tokio::net::TcpListener;
+use tokio::{net::TcpListener, task::JoinSet};
+use transaction_log_exports::StreamId;
 use uuid::Uuid;
 
 use crate::{
@@ -15,52 +19,82 @@ use crate::{
         NodeName, Options, StorageConfiguration,
     },
     storage::StorageProvider,
+    streams::{InitializedStream, StreamInitializer},
 };
 
 const CLUSTER_LISTEN_ADDR: SocketAddr =
     SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), CLUSTER_PORT);
 
-/// Loads or establishes the local clustering settings and serves the cluster routes.
+/// Confirms the local settings and runs the startup path for the deployment mode.
 ///
 /// Directory initialization completes before the metadata read. With no saved
 /// settings, a standalone node or master generates a UUID. A replica obtains its
 /// UUID from the master. Startup then saves the UUID with the local settings.
-/// The caller must arrange exclusive access to the storage root. In clustered
-/// mode, this future runs the HTTP server after confirming the local settings.
+/// The caller must arrange exclusive access to the storage root. Startup
+/// recovers local streams in every mode and returns them in stream ID order.
+/// Clustered startup then runs the cluster HTTP server and retains the streams
+/// while the server runs.
 ///
 /// # Errors
 ///
 /// Returns errors from parsing options, validating configuration, accessing
-/// storage, fetching the master's UUID, or starting the server. Changes to the
-/// saved cluster domain still require coordination.
-pub async fn startup() -> Result<()> {
-    let configuration = confirm_clustering_configuration(Options::try_parse()?).await?;
+/// storage, recovering streams, fetching the master's UUID, or starting the
+/// server. Changes to the saved cluster domain still require coordination.
+pub async fn startup() -> Result<Vec<InitializedStream>> {
+    let (storage, configuration) = confirm_clustering_configuration(Options::try_parse()?).await?;
+    let storage = Arc::new(storage);
+    let streams = recover_streams(&storage).await?;
+
     if matches!(configuration.mode(), ClusteringMode::Cluster(_)) {
         let listener = TcpListener::bind(CLUSTER_LISTEN_ADDR)
             .await
             .with_context(|| format!("binding the cluster listener at {CLUSTER_LISTEN_ADDR}"))?;
         axum::serve(listener, cluster_routes(*configuration.cluster_id())).await?;
     }
-    Ok(())
+    Ok(streams)
 }
 
-async fn confirm_clustering_configuration(options: Options) -> Result<ClusteringConfiguration> {
+async fn confirm_clustering_configuration(
+    options: Options,
+) -> Result<(StorageProvider, ClusteringConfiguration)> {
     let storage_configuration = StorageConfiguration::try_from(options.storage())?;
     let storage = StorageProvider::new(storage_configuration).await?;
     let saved = storage.read_clustering_configuration().await?;
     let requested = parse_clustering_mode(options.clustering())?;
 
-    match saved {
+    let configuration = match saved {
         Some(saved) => {
             validate_saved_settings(saved.mode(), &requested)?;
-            Ok(saved)
+            saved
         }
         None => {
             let established = establish_clustering(requested).await?;
             storage.write_clustering_configuration(&established).await?;
-            Ok(established)
+            established
         }
+    };
+    Ok((storage, configuration))
+}
+
+async fn recover_streams(storage: &Arc<StorageProvider>) -> Result<Vec<InitializedStream>> {
+    let mut tasks = JoinSet::new();
+    for stream_id in StreamId::all() {
+        let storage = Arc::clone(storage);
+        tasks.spawn(async move {
+            StreamInitializer::initialize(stream_id, &storage)
+                .await
+                .with_context(|| format!("recovering stream {stream_id}"))
+        });
     }
+
+    let mut results = Vec::with_capacity(StreamId::COUNT);
+    while let Some(result) = tasks.join_next().await {
+        results.push(result.context("joining a stream recovery task").flatten());
+    }
+
+    let mut streams = results.into_iter().collect::<Result<Vec<_>>>()?;
+    streams.sort_unstable_by_key(|stream| stream.file_id().stream_id());
+    Ok(streams)
 }
 
 fn parse_clustering_mode(options: &ClusteringOptions) -> Result<ClusteringMode> {

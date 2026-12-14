@@ -58,8 +58,8 @@ The implemented `StreamInitializer` owns this loop, interprets file gaps, remove
 discarded later pairs, publishes the checkpoint and prepares an active pair. If
 all existing files are complete, it selects and creates the next pair. Keeping
 those decisions there lets this operation report exactly what one existing pair
-contains without retaining stream-wide state. Application startup does not call
-the initializer yet.
+contains without retaining stream-wide state. [Startup](crate::startup#local-stream-recovery)
+runs the initializer in parallel across streams.
 
 </details>
 

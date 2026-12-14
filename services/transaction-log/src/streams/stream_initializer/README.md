@@ -2,8 +2,8 @@
 
 Recover one stream, publish its recovered checkpoint and return the active
 log/index pair ready for appending. Initialization reuses a recovered partial pair
-or creates an empty successor when needed. The per-stream operation is implemented;
-application startup does not call it yet.
+or creates an empty successor when needed. [Startup](crate::startup#local-stream-recovery)
+coordinates this operation across all streams in parallel.
 
 ## Types and modules
 

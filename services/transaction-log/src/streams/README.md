@@ -3,8 +3,9 @@
 Recover a stream's persisted log/index files, publish its recovery checkpoint and
 continue ordered appends through an owned active pair. The module also supplies
 the typed locations and progress boundaries shared by writing, recovery and future
-reads. Per-stream recovery and paired writing are implemented; application startup
-integration, live rotation and query serving remain planned.
+reads. Startup runs local per-stream recovery in parallel. Paired writing is
+implemented, while peer-history reconciliation, live rotation and query serving
+remain planned.
 
 ## Types and modules
 

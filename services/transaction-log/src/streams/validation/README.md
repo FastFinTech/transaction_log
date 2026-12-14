@@ -20,7 +20,8 @@ The [log](self::log_file_validator), [index](self::index_file_validator) and
 [pair](self::indexed_log_validator) specifications own their detailed algorithms
 and completion guarantees. [`StreamInitializer`](crate::streams::StreamInitializer)
 coordinates successive pairs, cleanup, checkpoint advancement and active-pair
-preparation. Application startup integration remains unimplemented.
+preparation. [Startup](crate::startup#local-stream-recovery)
+schedules the initializer across streams.
 
 ## Usage
 

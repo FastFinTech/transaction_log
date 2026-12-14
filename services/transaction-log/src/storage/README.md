@@ -555,7 +555,7 @@ corrupt tails, repairs its index and returns a synchronized endpoint, plus
 append-positioned file handles when partial.
 
 Handle caching, coordination with independent readers, historical/sealed-file
-reads, startup integration and live file rotation remain unimplemented.
+reads and live file rotation remain planned.
 Checkpoint persistence and fresh log/index-pair creation are implemented;
 the per-stream initializer advances recovered checkpoints after validation and
 cleanup, before preparing the active pair. `prepare_active_pair` retains

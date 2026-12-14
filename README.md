@@ -8,7 +8,7 @@ streams, historical reads and fixed-membership replication.
 **Implemented:** binary record I/O, indexed file appends, storage metadata and
 per-stream recovery. The current executable prints its version and exits.
 Clustering and application messages are mostly scaffolding. Client serving,
-replication and startup integration remain planned.
+replication and executable integration remain planned.
 
 ## Build and run
 
@@ -33,7 +33,7 @@ to enable incremental compilation.
 | Area | Implemented | Planned |
 | --- | --- | --- |
 | Record I/O | Typed identities, CRC framing, retained immutable records, batched reader and synchronous writer modes. | Additional workload and latency measurements. |
-| Storage and streams | Paths, fresh pairs, indexed ordered appends, flush/sync/finalization, metadata persistence and per-stream recovery with checkpoint advancement. | Startup-wide orchestration, live rotation and durability scheduling. |
+| Storage and streams | Paths, fresh pairs, indexed ordered appends, flush/sync/finalization, metadata persistence and parallel local stream recovery during startup. | Peer-history reconciliation, live rotation and durability scheduling. |
 | Configuration | CLI/environment parsing, startup checks against stored settings and UUID establishment for standalone and clustered storage. | Executable integration and peer authentication. |
 | Clustering and messages | Cluster UUID endpoint, startup listener and reusable message framing. | Version/identity exchanges, replication, coordination and application schemas. |
 | Serving | Location and range models. | Client lifecycle, writer stream locks, ingestion admission/queues/routing, historical queries, subscriptions and periodic writer checkpoint status. |
@@ -41,8 +41,9 @@ to enable incremental compilation.
 
 The [stream initializer](services/transaction-log/src/streams/stream_initializer/README.md)
 recovers an individual stream and hands its active pair to the indexed writer.
-Application startup does not call it yet. The [cluster design](CLUSTERING.md) records
-planned lifecycle requirements and open questions.
+[Startup](services/transaction-log/src/startup/README.md#local-stream-recovery)
+runs it in parallel across all 4,096 streams. The [cluster design](CLUSTERING.md)
+records planned recovery coordination and open questions.
 
 ## Workspace
 
