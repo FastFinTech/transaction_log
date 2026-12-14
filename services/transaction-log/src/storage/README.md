@@ -54,11 +54,11 @@ existence, not exclusivity or durable directory entries.
 <details>
 <summary>Design and maintenance notes</summary>
 
-`StorageConfig::new(root_directory: PathBuf) -> io::Result<StorageConfig>` resolves
-the root with `std::path::absolute` and owns the result. A relative path is anchored
-to the working directory at configuration construction, so later working-directory
-changes do not redirect storage. The root is private and exposed as a borrowed
-`&Path`; it cannot be changed through the configuration API.
+`StorageConfig::try_from` takes a borrowed `&Path`, resolves it with
+`std::path::absolute` and owns the result. `StorageConfig::new(PathBuf)` uses
+the same conversion. Anchoring the root at configuration construction keeps it
+fixed across working-directory changes. `root_directory()` borrows the resolved
+path as `&Path`.
 
 Absolute-path resolution does not create or inspect the root, resolve symlinks,
 or require it to exist. Platform-specific lexical rules apply; this is not
@@ -634,8 +634,8 @@ Location and checkpoint tests are specified in their owning
 [location module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/location/README.md#validation)
 and [streams module](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/README.md#checkpoint-validation).
 
-Configuration tests cover relative
-root resolution, nonexistent roots and empty input. Provider tests use independent
+Configuration tests cover relative root resolution from a borrowed path,
+nonexistent roots and the error kind for empty input. Provider tests use independent
 path fixtures at every three-digit carry boundary and the numeric maximum, along
 with stream limits, Unicode/space-containing roots, and no filesystem side effects
 from path construction. Checkpoint fixtures cover stream limits, the stable base

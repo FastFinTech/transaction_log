@@ -34,11 +34,11 @@ successful version output.
 
 ## Behavior and guarantees
 
-[`startup::load_configuration()`] loads process arguments and environment
-variables and returns validated storage and clustering settings. The executable
-then prints `Transaction Log v<version>` and exits. Application-wide file source
-selection, stored-setting comparison, UUID assignment and startup recovery
-integration remain planned.
+[`startup::ApplicationConfiguration::load()`] loads process arguments and
+environment variables and returns validated storage and clustering settings.
+The executable then prints `Transaction Log v<version>` and exits. Application-wide
+file source selection, stored-setting comparison, UUID assignment and startup
+recovery integration remain planned.
 
 The planned writer protocol grants a connected application write access to
 selected streams and reports their advancing checkpoints once per second. It

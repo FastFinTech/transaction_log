@@ -1,8 +1,9 @@
 # Raw configuration inputs
 
 Load raw service options from CLI arguments and environment variables, with optional
-caller-supplied documents. The [startup loader](crate::startup::load_configuration)
-converts raw inputs into validated application settings.
+caller-supplied documents. The
+[startup loader](crate::startup::ApplicationConfiguration::load) converts raw
+inputs into validated application settings.
 
 ## Types and modules
 
@@ -37,6 +38,7 @@ use conf::Conf;
 use transaction_log::{
     clustering::configuration::ClusteringConfiguration,
     raw_configuration::RawApplicationConfiguration,
+    storage::StorageConfig,
 };
 
 let raw = RawApplicationConfiguration::try_parse_from(
@@ -44,7 +46,9 @@ let raw = RawApplicationConfiguration::try_parse_from(
     [] as [(&str, &str); 0],
 )?;
 let configuration = ClusteringConfiguration::try_from(raw.clustering().clone())?;
+let storage = StorageConfig::try_from(raw.storage_directory().as_path())?;
 assert_eq!(configuration, ClusteringConfiguration::Single);
+assert!(storage.root_directory().is_absolute());
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
@@ -125,8 +129,8 @@ first-load assignment and later storage agreement remain lifecycle work.
 
 `conf::Conf::parse` handles process inputs and generated `--help`. Help exits
 successfully before required-field checks. Loading errors fail before startup
-passes the owned inputs to the subsystem validators. The [service overview](crate)
-describes the executable after validation.
+passes the parsed inputs to the subsystem validators. The
+[service overview](crate) describes the executable after validation.
 
 ## Performance
 

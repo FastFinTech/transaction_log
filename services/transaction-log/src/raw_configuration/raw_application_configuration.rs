@@ -20,13 +20,6 @@ pub struct RawApplicationConfiguration {
     clustering: RawClusteringConfiguration,
 }
 
-impl RawApplicationConfiguration {
-    /// Hands the owned inputs to startup for subsystem validation.
-    pub(crate) fn into_parts(self) -> (PathBuf, RawClusteringConfiguration) {
-        (self.storage_directory, self.clustering)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3,4 +3,4 @@
 
 mod application_configuration;
 
-pub use application_configuration::{ApplicationConfiguration, load_configuration};
+pub use application_configuration::ApplicationConfiguration;

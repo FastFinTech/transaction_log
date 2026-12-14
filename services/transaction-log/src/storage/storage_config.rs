@@ -24,9 +24,7 @@ impl StorageConfig {
     /// Returns the underlying I/O error if the path is empty, otherwise rejected
     /// by absolute-path resolution, or the current directory cannot be obtained.
     pub fn new(root_directory: PathBuf) -> io::Result<Self> {
-        Ok(Self {
-            root_directory: path::absolute(root_directory)?,
-        })
+        Self::try_from(root_directory.as_path())
     }
 
     /// Borrows the absolute storage root without allocation.
@@ -35,17 +33,29 @@ impl StorageConfig {
     }
 }
 
+impl TryFrom<&Path> for StorageConfig {
+    type Error = io::Error;
+
+    /// Resolves a borrowed path to an owned root using the rules of [`Self::new`].
+    fn try_from(root_directory: &Path) -> io::Result<Self> {
+        Ok(Self {
+            root_directory: path::absolute(root_directory)?,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::StorageConfig;
-    use std::path::PathBuf;
+    use std::io::ErrorKind;
+    use std::path::{Path, PathBuf};
 
     #[test]
     fn resolves_a_relative_root_against_the_current_directory() {
         // Do not change the process-wide working directory in parallel tests.
         let current = std::env::current_dir().unwrap();
         let relative = PathBuf::from("transaction-log-test-root").join("data");
-        let config = StorageConfig::new(relative.clone()).unwrap();
+        let config = StorageConfig::try_from(relative.as_path()).unwrap();
 
         assert!(config.root_directory().is_absolute());
         assert_eq!(config.root_directory(), current.join(relative));
@@ -64,6 +74,7 @@ mod tests {
 
     #[test]
     fn rejects_an_empty_root() {
-        assert!(StorageConfig::new(PathBuf::new()).is_err());
+        let error = StorageConfig::try_from(Path::new("")).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
     }
 }

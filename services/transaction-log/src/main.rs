@@ -11,7 +11,7 @@ use anyhow::Result;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    startup::load_configuration()?;
+    startup::ApplicationConfiguration::load()?;
     println!("Transaction Log v{}", env!("CARGO_PKG_VERSION"));
     Ok(())
 }
