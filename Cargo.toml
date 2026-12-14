@@ -18,6 +18,7 @@ incremental = false
 
 [workspace.dependencies]
 anyhow = "1"
+axum = { version = "0.8", default-features = false }
 bytes = "1"
 conf = "0.4.5"
 crc32c = "0.6"

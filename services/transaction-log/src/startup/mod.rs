@@ -1,11 +1,15 @@
 #![doc = include_str!("README.md")]
 #![deny(missing_docs)]
 
-use anyhow::{Result, bail, ensure};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+use anyhow::{Context, Result, bail, ensure};
 use conf::Conf;
+use tokio::net::TcpListener;
 use uuid::Uuid;
 
 use crate::{
+    clustering::cluster_routes,
     configuration::{
         ClusterMembership, ClusteringConfiguration, ClusteringMode, ClusteringOptions, Hostname,
         NodeName, Options, StorageConfiguration,
@@ -13,34 +17,47 @@ use crate::{
     storage::StorageProvider,
 };
 
-/// Loads process options and establishes or checks the local clustering settings.
+const CLUSTER_LISTEN_ADDR: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 8081);
+
+/// Loads or establishes the local clustering settings and serves the cluster routes.
 ///
 /// Directory initialization completes before the metadata read. With no saved
 /// settings, a standalone node or master generates a UUID. A replica obtains its
 /// UUID from the master. Startup then saves the UUID with the local settings.
-/// The caller must arrange exclusive access to the storage root.
+/// The caller must arrange exclusive access to the storage root. In clustered
+/// mode, this future runs the HTTP server after confirming the local settings.
 ///
 /// # Errors
 ///
-/// Returns errors from parsing options, validating configuration, or accessing
-/// storage. The first-time replica UUID lookup and changes to the saved cluster
-/// domain are still pending.
+/// Returns errors from parsing options, validating configuration, accessing
+/// storage, or starting the server. The first-time replica UUID lookup and
+/// changes to the saved cluster domain are still pending.
 pub async fn startup() -> Result<()> {
-    startup_with_options(Options::try_parse()?).await
+    let configuration = confirm_clustering_configuration(Options::try_parse()?).await?;
+    if matches!(configuration.mode(), ClusteringMode::Cluster(_)) {
+        let listener = TcpListener::bind(CLUSTER_LISTEN_ADDR)
+            .await
+            .with_context(|| format!("binding the cluster listener at {CLUSTER_LISTEN_ADDR}"))?;
+        axum::serve(listener, cluster_routes(*configuration.cluster_id())).await?;
+    }
+    Ok(())
 }
 
-async fn startup_with_options(options: Options) -> Result<()> {
+async fn confirm_clustering_configuration(options: Options) -> Result<ClusteringConfiguration> {
     let storage_configuration = StorageConfiguration::try_from(options.storage())?;
     let storage = StorageProvider::new(storage_configuration).await?;
     let saved = storage.read_clustering_configuration().await?;
     let requested = parse_clustering_mode(options.clustering())?;
 
     match saved {
-        Some(saved) => validate_saved_settings(saved.mode(), &requested),
+        Some(saved) => {
+            validate_saved_settings(saved.mode(), &requested)?;
+            Ok(saved)
+        }
         None => {
             let established = establish_clustering(requested).await?;
             storage.write_clustering_configuration(&established).await?;
-            Ok(())
+            Ok(established)
         }
     }
 }
@@ -182,7 +199,7 @@ mod tests {
         let metadata = root.path().join("clustering.json");
         let env = [("TL_CLUSTER_MODE", "single")];
 
-        startup_with_options(options(root.path(), &env))
+        confirm_clustering_configuration(options(root.path(), &env))
             .await
             .unwrap();
         let published = tokio::fs::read(&metadata).await.unwrap();
@@ -190,7 +207,7 @@ mod tests {
         assert_eq!(configuration.mode(), &ClusteringMode::Single);
         assert_eq!(configuration.cluster_id().get_version_num(), 4);
 
-        startup_with_options(options(root.path(), &env))
+        confirm_clustering_configuration(options(root.path(), &env))
             .await
             .unwrap();
         assert_eq!(tokio::fs::read(&metadata).await.unwrap(), published);
@@ -209,7 +226,7 @@ mod tests {
         tokio::fs::write(&metadata, published).await.unwrap();
 
         let single = options(root.path(), &[("TL_CLUSTER_MODE", "single")]);
-        let error = startup_with_options(single).await.unwrap_err();
+        let error = confirm_clustering_configuration(single).await.unwrap_err();
         assert!(error.to_string().contains("differs from saved mode"));
 
         for (node, domain, expected_error) in [
@@ -217,7 +234,7 @@ mod tests {
             ("replica-1", "other.example", Some("requires coordination")),
             (" replica-1 ", " DB.EXAMPLE ", None),
         ] {
-            let result = startup_with_options(options(
+            let result = confirm_clustering_configuration(options(
                 root.path(),
                 &[
                     ("TL_CLUSTER_MODE", "cluster"),
@@ -245,7 +262,7 @@ mod tests {
             ("TL_CLUSTER_DOMAIN", " DB.EXAMPLE. "),
         ];
 
-        startup_with_options(options(root.path(), &env))
+        confirm_clustering_configuration(options(root.path(), &env))
             .await
             .unwrap();
         let published = tokio::fs::read(&metadata).await.unwrap();
@@ -257,7 +274,7 @@ mod tests {
         assert_eq!(membership.cluster_domain().name(), "db.example.");
         assert_eq!(configuration.cluster_id().get_version_num(), 4);
 
-        startup_with_options(options(root.path(), &env))
+        confirm_clustering_configuration(options(root.path(), &env))
             .await
             .unwrap();
         assert_eq!(tokio::fs::read(&metadata).await.unwrap(), published);
@@ -266,7 +283,7 @@ mod tests {
     #[tokio::test]
     async fn fresh_replica_leaves_metadata_unassigned_without_the_master_uuid() {
         let root = tempfile::tempdir().unwrap();
-        let error = startup_with_options(options(
+        let error = confirm_clustering_configuration(options(
             root.path(),
             &[
                 ("TL_CLUSTER_MODE", "cluster"),

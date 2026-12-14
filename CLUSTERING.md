@@ -2,9 +2,10 @@
 
 This document records the agreed initial deployment and recovery design.
 The [configuration module](services/transaction-log/src/configuration/README.md)
-defines operator options and validated clustering settings. The executable
-prints its version and exits. Startup integration, cluster enrollment,
-networking, replication and command-handler connections remain planned.
+defines operator options and validated clustering settings. Startup can serve
+the cluster UUID endpoint. The executable prints its version and exits.
+Executable integration, replica UUID lookup, cluster enrollment, replication
+and command-handler connections remain planned.
 The [main README](README.md) tracks overall progress.
 
 ## Permanent mode and fixed membership
@@ -55,8 +56,13 @@ optional trailing root dot is retained. Derived names must fit hostname limits.
 The configuration specifications own parsing and error contracts.
 
 Replicas initiate clustering connections to the master. Cluster, command-handler
-and read traffic use fixed separate ports; numbers and listener wiring are not
-selected yet. Runtime handshakes must verify expected peer slots and reject
+and read traffic use fixed separate ports. Startup serves the cluster ID route
+on port `8081` for any clustered node with an established identity. Command-handler
+and read port assignments remain open. The planned first-time replica lookup
+will request the UUID from the master. See the
+[cluster ID route](services/transaction-log/src/clustering/README.md#cluster-id-route).
+
+Runtime handshakes must verify expected peer slots and reject
 duplicate active slots. Different DNS names may lead to the same process; DNS
 is neither authentication nor storage identity. Shared agreement compares validated
 cluster domains, excluding local slots. Membership stores only the local slot and

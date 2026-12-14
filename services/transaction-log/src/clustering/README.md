@@ -1,12 +1,13 @@
 # Clustering
 
-Scaffolding for fixed-membership cluster startup and runtime coordination.
-Networking, handshakes, replication and readiness are planned.
+The HTTP router reports a node's established UUID for a fixed-membership cluster.
+Replica UUID lookup, handshakes, replication and readiness are planned.
 
 ## Types and modules
 
-| Type | Responsibility |
+| Item | Responsibility |
 | --- | --- |
+| [`cluster_routes()`] | Build the HTTP router with an established cluster UUID. |
 | [`Options`](crate::configuration::Options) | Operator inputs for startup. |
 | [`ClusteringConfiguration`](crate::configuration::ClusteringConfiguration) | Established deployment settings and the supplied UUID. |
 | [`StorageProvider`](crate::storage::StorageProvider) | Read and publish established deployment settings and checkpoints. |
@@ -20,6 +21,15 @@ coordinated operating sessions remain planned.
 
 The planned runtime uses one permanent master and exactly two required replicas.
 A session requires all three configured members.
+
+### Cluster ID route
+
+[`cluster_routes()`] builds an Axum router for an established master or replica.
+`GET /cluster/id` returns HTTP 200 and the established UUID as canonical
+hyphenated text with `Content-Type: text/plain; charset=utf-8`. The route path
+allows a fresh replica to address the master before learning its UUID. Startup
+serves the route after establishing or validating the node's configuration.
+See [startup behavior](crate::startup#behavior-and-guarantees).
 
 <details>
 <summary>Design and maintenance notes</summary>
@@ -54,6 +64,6 @@ cargo fmt --all --check
 cargo rustdoc -p transaction-log --bin transaction-log --locked -- -D warnings
 ```
 
-Configuration tests establish parsing, value and metadata contracts. There are no
-implemented cluster exchanges, availability guarantees or runtime measurements to
-validate yet.
+Configuration and storage tests cover parsed options, validated cluster values
+and persisted metadata. Replica startup exchange and coordinated session behavior
+remain planned.

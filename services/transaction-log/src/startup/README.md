@@ -1,14 +1,15 @@
 # Application startup
 
 Startup checks the operator's clustering settings against stored deployment
-metadata and establishes identity for fresh standalone and master storage. The
-executable currently prints its version and exits.
+metadata, establishes identity for fresh standalone and master storage, and
+serves the cluster ID endpoint for established clustered nodes. The executable
+currently prints its version and exits.
 
 ## Types and modules
 
 | Item | Responsibility |
 | --- | --- |
-| [`startup()`] | Validate the requested deployment against storage and establish local deployment identity when needed. |
+| [`startup()`] | Validate or establish local deployment settings and serve the cluster ID endpoint on a clustered node. |
 | [`Options`](crate::configuration::Options) | Parse operator inputs from CLI arguments, environment variables and a caller-supplied document. |
 | [`StorageConfiguration`](crate::configuration::StorageConfiguration) | Validate that the absolute storage root refers to an existing directory. |
 | [`ClusteringMode`](crate::configuration::ClusteringMode) | Represent the requested deployment mode and its validated membership, if clustered. |
@@ -39,8 +40,15 @@ saves it with the local settings. For fresh replica storage, startup takes the
 UUID from the master and saves it with the replica's local settings. The lookup
 is still a stub, so fresh replica startup currently errors before publication.
 
-`Ok(())` marks completion of the configuration step. Clustered command admission
-requires all three members to connect and reconcile their durable histories.
+Standalone startup returns `Ok(())` after completing the configuration step.
+For an established master or replica, startup binds `0.0.0.0:8081` and awaits
+the Axum server. Binding occurs after accepting saved settings or publishing fresh
+settings. Bind and server errors propagate to the caller. If binding fails after
+publication, a later startup can use the published settings and UUID. See the
+[cluster ID route](crate::clustering#cluster-id-route).
+
+Clustered command admission requires all three members to connect and reconcile
+their durable histories.
 
 <details>
 <summary>Design and maintenance notes</summary>

@@ -10,11 +10,11 @@ prints its version and exits.
 
 | Module | Responsibility |
 | --- | --- |
-| [`startup`] | Check stored deployment settings and establish local deployment identity. |
+| [`startup`] | Check stored deployment settings, establish local identity and run the cluster ID listener. |
 | [`configuration`] | Operator options and validated storage and clustering settings. |
 | [`storage`] | Directory layout, file acquisition, discovery, removal and metadata persistence. |
 | [`streams`] | Typed locations, ordered paired appends, recovery and checkpoint advancement. |
-| [`clustering`] | Scaffold for fixed-membership coordination and replication. |
+| [`clustering`] | Cluster ID HTTP endpoint for fixed-membership deployments. |
 | [`messages`] | Scaffold for application gossip/control schemas and exchanges. |
 
 ## Usage
@@ -34,8 +34,9 @@ that parses options and assembles an application configuration.
 a caller-supplied document. [`storage::StorageProvider`] reads and writes
 established [`configuration::ClusteringConfiguration`] records and stream
 checkpoints. [`startup`] uses these APIs to check stored settings and assign a
-UUID to fresh standalone and master deployments. Replica UUID lookup, stream
-recovery during startup and executable integration remain planned.
+UUID to fresh standalone and master deployments. After confirming a clustered
+node's UUID, startup serves the cluster ID endpoint. Replica UUID lookup,
+stream recovery during startup and executable integration remain planned.
 
 The planned writer protocol grants a connected application write access to
 selected streams and reports their advancing checkpoints once per second. It

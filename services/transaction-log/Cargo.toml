@@ -5,12 +5,13 @@ edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+axum = { workspace = true, features = ["http1", "tokio"] }
 conf.workspace = true
 getset.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["fs"] }
+tokio = { workspace = true, features = ["fs", "net"] }
 transaction-log-exports = { path = "../transaction-log-exports" }
 uuid = { workspace = true, features = ["v4"] }
 
