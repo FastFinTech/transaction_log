@@ -3,7 +3,7 @@
 use getset::CopyGetters;
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
-use transaction_log_exports::StreamId;
+use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 use uuid::Uuid;
 
 use crate::streams::StreamCheckpoint;
@@ -96,10 +96,102 @@ where
         .map_err(serde::de::Error::custom)
 }
 
+/// Identifies an inclusive record range to pull from a cluster peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, CopyGetters, Deserialize, Serialize)]
+#[getset(get_copy = "pub")]
+#[serde(try_from = "HistoricalPullPath")]
+pub struct HistoricalPullRequest {
+    /// Expected cluster UUID of the peer serving the records.
+    cluster_id: Uuid,
+    /// Logical stream containing both endpoints.
+    stream_id: StreamId,
+    /// Sequence of the first record to pull.
+    start_sequence: SequenceNumber,
+    /// Sequence of the last record to pull.
+    end_sequence: SequenceNumber,
+}
+
+impl HistoricalPullRequest {
+    /// Builds a request from the first and last record IDs to pull.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the IDs belong to different streams or the last
+    /// sequence precedes the first one.
+    pub fn new(
+        cluster_id: Uuid,
+        start: RecordId,
+        end: RecordId,
+    ) -> Result<Self, HistoricalPullRequestError> {
+        let stream_id = start.stream_id();
+        if stream_id != end.stream_id() {
+            return Err(HistoricalPullRequestError::DifferentStreams {
+                start: stream_id,
+                end: end.stream_id(),
+            });
+        }
+        let start_sequence = start.sequence_number();
+        let end_sequence = end.sequence_number();
+        if start_sequence > end_sequence {
+            return Err(HistoricalPullRequestError::ReversedRange {
+                start: start_sequence,
+                end: end_sequence,
+            });
+        }
+        Ok(Self {
+            cluster_id,
+            stream_id,
+            start_sequence,
+            end_sequence,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HistoricalPullPath {
+    cluster_id: Uuid,
+    stream_id: StreamId,
+    start_sequence: SequenceNumber,
+    end_sequence: SequenceNumber,
+}
+
+impl TryFrom<HistoricalPullPath> for HistoricalPullRequest {
+    type Error = HistoricalPullRequestError;
+
+    fn try_from(path: HistoricalPullPath) -> Result<Self, Self::Error> {
+        Self::new(
+            path.cluster_id,
+            RecordId::new(path.stream_id, path.start_sequence),
+            RecordId::new(path.stream_id, path.end_sequence),
+        )
+    }
+}
+
+/// Invalid endpoints for a historical pull request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum HistoricalPullRequestError {
+    /// The record IDs belong to different streams.
+    #[error("historical pull starts in stream {start} and ends in stream {end}")]
+    DifferentStreams {
+        /// Stream of the first record.
+        start: StreamId,
+        /// Stream of the last record.
+        end: StreamId,
+    },
+    /// The record IDs specify a reversed sequence range.
+    #[error("historical pull starts at sequence {start} after its end {end}")]
+    ReversedRange {
+        /// Requested first sequence.
+        start: SequenceNumber,
+        /// Requested last sequence.
+        end: SequenceNumber,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use transaction_log_exports::{RecordId, SequenceNumber};
 
     use crate::streams::{LogFilePosition, RecordEndLocation};
 
@@ -153,6 +245,47 @@ mod tests {
                 .to_string()
                 .contains("duplicate checkpoint for stream 7")
         );
+    }
+
+    #[test]
+    fn historical_pull_has_one_stream_and_inclusive_endpoints() {
+        let cluster_id = "12345678-9abc-def0-1234-56789abcdef0";
+        let id = RecordId::new(StreamId::new(7).unwrap(), SequenceNumber::MIN);
+        let request =
+            HistoricalPullRequest::new(Uuid::parse_str(cluster_id).unwrap(), id, id).unwrap();
+        let path_fields = json!({
+            "cluster_id": cluster_id,
+            "stream_id": 7,
+            "start_sequence": 0,
+            "end_sequence": 0
+        });
+        assert_eq!(serde_json::to_value(request).unwrap(), path_fields);
+        assert_eq!(
+            serde_json::from_value::<HistoricalPullRequest>(path_fields).unwrap(),
+            request
+        );
+    }
+
+    #[test]
+    fn historical_pull_rejects_different_streams_and_reversed_endpoints() {
+        let first = RecordId::new(StreamId::MIN, SequenceNumber::MIN);
+        let last = first.next();
+        let other = RecordId::new(StreamId::MAX, SequenceNumber::MIN);
+        assert!(matches!(
+            HistoricalPullRequest::new(Uuid::nil(), first, other),
+            Err(HistoricalPullRequestError::DifferentStreams { .. })
+        ));
+        assert!(matches!(
+            HistoricalPullRequest::new(Uuid::nil(), last, first),
+            Err(HistoricalPullRequestError::ReversedRange { .. })
+        ));
+        let reversed = json!({
+            "cluster_id": Uuid::nil(),
+            "stream_id": 0,
+            "start_sequence": 1,
+            "end_sequence": 0
+        });
+        assert!(serde_json::from_value::<HistoricalPullRequest>(reversed).is_err());
     }
 
     fn checkpoint_for(stream_id: StreamId) -> StreamCheckpoint {

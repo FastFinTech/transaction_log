@@ -7,12 +7,14 @@ edition.workspace = true
 anyhow.workspace = true
 axum = { workspace = true, features = ["http1", "json", "tokio"] }
 conf.workspace = true
+futures-util.workspace = true
 getset.workspace = true
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["stream"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "net"] }
+tokio-util = { workspace = true, features = ["io"] }
 transaction-log-exports = { path = "../transaction-log-exports" }
 uuid = { workspace = true, features = ["v4"] }
 

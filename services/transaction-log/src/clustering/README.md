@@ -11,9 +11,10 @@ readiness are planned.
 | [`cluster_routes()`] | Build the HTTP router with the established cluster UUID and shared storage provider. |
 | [`ClusterClient`] | Own the shared HTTP transport and the configured URLs for all cluster members. |
 | [`MasterClient`] | Expose master-specific operations through a borrowed cluster client. |
-| [`ReplicaClient`] | Fetch a replica's stream checkpoint snapshot through a borrowed cluster client. |
+| [`ReplicaClient`] | Fetch a replica's stream checkpoint snapshot or historical records through a borrowed cluster client. |
 | [`models`] | Define the Serde request and response types shared by the HTTP client and handlers. |
 | [`GetStreamCheckpointsRequest`](models::GetStreamCheckpointsRequest) / [`GetStreamCheckpointsResponse`](models::GetStreamCheckpointsResponse) | Identify the cluster and carry a peer's recovered stream checkpoint snapshot. |
+| [`HistoricalPullRequest`](models::HistoricalPullRequest) | Identify a cluster and an inclusive record range within one stream. |
 | [`Options`](crate::configuration::Options) | Operator inputs for startup. |
 | [`ClusteringConfiguration`](crate::configuration::ClusteringConfiguration) | Established deployment settings and the supplied UUID. |
 | [`StorageProvider`](crate::storage::StorageProvider) | Read and publish established deployment settings and checkpoints. |
@@ -105,6 +106,26 @@ use a 10-second timeout, and require HTTP 200. Redirect status codes fail the
 lookup. Deployment DNS and routing determine which node supplies the response.
 Peer authentication and version negotiation remain planned.
 
+### Historical record pull
+
+[`MasterClient`] and [`ReplicaClient`] provide
+`pull_historical_records(cluster_id, start, end)`. The request validates that
+both `RecordId` values identify the same stream and that the start sequence
+is at or before the end sequence. Both endpoints are included.
+
+The bodyless GET uses
+`/cluster/{cluster_id}/streams/{stream_id}/records/{start_sequence}/{end_sequence}`
+and sends `Accept: application/octet-stream`. HTTP 200 supplies a stream of
+existing [encoded records](transaction_log_exports::record). The client returns
+a [`RecordReader`](transaction_log_exports::RecordReader) that reads the HTTP
+body incrementally and validates framing and CRC. The caller verifies the
+stream ID, sequence continuity, and completeness of the requested range before
+accepting the transfer as complete.
+
+Historical pulls have connection and read-stall timeouts. Transfers can
+continue while the body makes progress. The server route and storage range
+reading remain planned.
+
 <details>
 <summary>Design and maintenance notes</summary>
 
@@ -112,7 +133,8 @@ The shared Serde model defines the JSON shape for the handler and client.
 `ClusterClient` owns the JSON GET helper. It checks the HTTP status and applies
 the operation's body limit with `axum::body::to_bytes` before deserializing the
 response. The borrowed clients select the target and response model while
-reusing the same HTTP transport.
+reusing the same HTTP transport. Historical pulls hand the response body to
+the record reader directly, leaving record framing to the shared reader.
 
 **Planned session contract.** All three members connect and resynchronize before
 command admission. Losing either replica ends the operating session; reconnects

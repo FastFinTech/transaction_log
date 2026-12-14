@@ -1,16 +1,22 @@
-use std::time::Duration;
+use std::{io, time::Duration};
 
 use anyhow::{Context, Result, ensure};
 use axum::body::{Body, to_bytes};
-use reqwest::{Client, StatusCode, Url, header::ACCEPT, redirect::Policy};
+use futures_util::TryStreamExt;
+use reqwest::{
+    Client, RequestBuilder, Response, StatusCode, Url, header::ACCEPT, redirect::Policy,
+};
 use serde::de::DeserializeOwned;
+use tokio::io::AsyncRead;
+use tokio_util::io::StreamReader;
+use transaction_log_exports::{RecordId, RecordReader};
 use uuid::Uuid;
 
 use crate::configuration::{ClusterMembership, NodeName};
 
 use super::{
     CLUSTER_ID_PATH, CLUSTER_PORT, STREAM_CHECKPOINTS_PATH,
-    models::{GetClusterIdResponse, GetStreamCheckpointsResponse},
+    models::{GetClusterIdResponse, GetStreamCheckpointsResponse, HistoricalPullRequest},
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -74,7 +80,8 @@ impl ClusterClient {
         let http = Client::builder()
             .no_proxy()
             .redirect(Policy::none())
-            .timeout(REQUEST_TIMEOUT)
+            .connect_timeout(REQUEST_TIMEOUT)
+            .read_timeout(REQUEST_TIMEOUT)
             .build()
             .context("building the cluster HTTP client")?;
         Ok(Self { http, urls })
@@ -86,13 +93,57 @@ impl ClusterClient {
         path: &str,
         response_limit: usize,
     ) -> Result<T> {
+        let response = self
+            .send_get(
+                self.get_request(base_url, path)
+                    .header(ACCEPT, "application/json")
+                    .timeout(REQUEST_TIMEOUT),
+            )
+            .await?;
+        let url = response.url().clone();
+        let body = Body::new(reqwest::Body::from(response));
+        let bytes = to_bytes(body, response_limit)
+            .await
+            .with_context(|| format!("reading the response from GET {url}"))?;
+        serde_json::from_slice(&bytes).with_context(|| format!("decoding JSON from GET {url}"))
+    }
+
+    async fn pull_historical_records(
+        &self,
+        base_url: &Url,
+        request: HistoricalPullRequest,
+    ) -> Result<RecordReader<impl AsyncRead + Unpin + Send + use<>>> {
+        let path = format!(
+            "/cluster/{}/streams/{}/records/{}/{}",
+            request.cluster_id(),
+            request.stream_id(),
+            request.start_sequence(),
+            request.end_sequence(),
+        );
+        let response = self
+            .send_get(
+                self.get_request(base_url, &path)
+                    .header(ACCEPT, "application/octet-stream"),
+            )
+            .await?;
+        let chunks = response.bytes_stream().map_err(io::Error::other);
+        Ok(RecordReader::new(StreamReader::new(chunks)))
+    }
+
+    fn get_request(&self, base_url: &Url, path: &str) -> RequestBuilder {
         let mut url = base_url.clone();
         url.set_path(path);
+        self.http.get(url)
+    }
+
+    async fn send_get(&self, request: RequestBuilder) -> Result<Response> {
+        let request = request
+            .build()
+            .context("building the cluster GET request")?;
+        let url = request.url().clone();
         let response = self
             .http
-            .get(url.clone())
-            .header(ACCEPT, "application/json")
-            .send()
+            .execute(request)
             .await
             .with_context(|| format!("sending GET {url}"))?;
         ensure!(
@@ -101,11 +152,7 @@ impl ClusterClient {
             response.status(),
         );
 
-        let body = Body::new(reqwest::Body::from(response));
-        let bytes = to_bytes(body, response_limit)
-            .await
-            .with_context(|| format!("reading the response from GET {url}"))?;
-        serde_json::from_slice(&bytes).with_context(|| format!("decoding JSON from GET {url}"))
+        Ok(response)
     }
 }
 
@@ -132,6 +179,26 @@ impl MasterClient<'_> {
             .await?;
         Ok(response.cluster_id())
     }
+
+    /// Opens a reader over an inclusive range of records from the master.
+    ///
+    /// The caller checks that records belong to the requested stream and cover
+    /// the requested sequence range in order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the range is invalid or the server fails to return HTTP 200.
+    pub async fn pull_historical_records(
+        &self,
+        cluster_id: Uuid,
+        start: RecordId,
+        end: RecordId,
+    ) -> Result<RecordReader<impl AsyncRead + Unpin + Send + use<>>> {
+        let request = HistoricalPullRequest::new(cluster_id, start, end)?;
+        self.client
+            .pull_historical_records(&self.client.urls.master, request)
+            .await
+    }
 }
 
 /// Operations on one replica that borrow a [`ClusterClient`].
@@ -156,16 +223,35 @@ impl ReplicaClient<'_> {
             .get_json(self.url, &path, MAX_CHECKPOINT_RESPONSE_BYTES)
             .await
     }
+
+    /// Opens a reader over an inclusive range of records from this replica.
+    ///
+    /// The caller checks that records belong to the requested stream and cover
+    /// the requested sequence range in order.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the range is invalid or the server fails to return HTTP 200.
+    pub async fn pull_historical_records(
+        &self,
+        cluster_id: Uuid,
+        start: RecordId,
+        end: RecordId,
+    ) -> Result<RecordReader<impl AsyncRead + Unpin + Send + use<>>> {
+        let request = HistoricalPullRequest::new(cluster_id, start, end)?;
+        self.client.pull_historical_records(self.url, request).await
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::net::Ipv4Addr;
+    use std::{convert::Infallible, net::Ipv4Addr};
 
-    use axum::{Json, Router, response::Redirect, routing::get};
+    use axum::{Json, Router, body::Bytes, http::HeaderMap, response::Redirect, routing::get};
+    use futures_util::stream;
     use serde_json::json;
     use tokio::{net::TcpListener, task::JoinHandle};
-    use transaction_log_exports::StreamId;
+    use transaction_log_exports::{SequenceNumber, StreamId};
 
     use crate::configuration::Hostname;
 
@@ -258,6 +344,56 @@ mod tests {
             get(|| async { Json(json!({"cluster_id": "12345678-9abc-def0-1234-56789abcdef0"})) }),
         );
         assert_eq!(lookup_from(router).await.unwrap(), uuid);
+    }
+
+    #[tokio::test]
+    async fn reads_binary_history_from_master_and_replica() {
+        const RECORD: [u8; 16] = [16, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 215, 226, 50, 73];
+        let cluster_id = Uuid::parse_str("12345678-9abc-def0-1234-56789abcdef0").unwrap();
+        let id = RecordId::new(StreamId::new(7).unwrap(), SequenceNumber::MIN);
+        let path = format!("/cluster/{cluster_id}/streams/7/records/0/0");
+        let router = Router::new().route(
+            &path,
+            get(|headers: HeaderMap| async move {
+                assert_eq!(headers[ACCEPT], "application/octet-stream");
+                let chunks = stream::iter([
+                    Ok::<_, Infallible>(Bytes::from_static(&RECORD[..5])),
+                    Ok(Bytes::from_static(&RECORD[5..])),
+                ]);
+                Body::from_stream(chunks)
+            }),
+        );
+        let (url, server) = serve_loopback(router).await;
+
+        let (master_reader, replica_reader) = {
+            let client = ClusterClient::with_urls(ClusterNodeUrls {
+                master: url.clone(),
+                replica1: url.clone(),
+                replica2: url,
+            })
+            .unwrap();
+            let master = client
+                .master()
+                .pull_historical_records(cluster_id, id, id)
+                .await
+                .unwrap();
+            let replica = client
+                .replica1()
+                .pull_historical_records(cluster_id, id, id)
+                .await
+                .unwrap();
+            (master, replica)
+        };
+        assert_single_record(master_reader, id).await;
+        assert_single_record(replica_reader, id).await;
+        server.abort();
+        let _ = server.await;
+    }
+
+    async fn assert_single_record(mut reader: RecordReader<impl AsyncRead + Unpin>, id: RecordId) {
+        assert!(reader.wait_to_read().await.unwrap());
+        assert_eq!(reader.try_read_next().unwrap().unwrap().id(), id);
+        assert!(!reader.wait_to_read().await.unwrap());
     }
 
     #[tokio::test]
