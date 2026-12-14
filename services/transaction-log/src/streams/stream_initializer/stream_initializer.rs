@@ -277,7 +277,7 @@ mod tests {
     use crate::{
         storage::{
             StorageError, StorageProvider,
-            test_support::{record_fixture, storage_configuration, storage_fixture},
+            test_support::{record_fixture, record_id_at, storage_configuration, storage_fixture},
         },
         streams::{
             IndexFileValidationError, IndexedLogValidationError, LogFileId, LogFileNumber,
@@ -308,7 +308,7 @@ mod tests {
         let mut writer = RecordWriter::for_serialization(Vec::new());
         for index in indices {
             writer
-                .write(id.record_id_at(index).unwrap(), |_| Ok::<_, io::Error>(()))
+                .write(record_id_at(id, index), |_| Ok::<_, io::Error>(()))
                 .unwrap();
         }
         writer.flush_buffer().await.unwrap();

@@ -89,7 +89,7 @@ mod tests {
     use crate::{
         storage::{
             StorageError,
-            test_support::{record_fixture, storage_fixture},
+            test_support::{record_fixture, record_id_at, storage_fixture},
         },
         streams::LogFileNumber,
     };
@@ -319,9 +319,7 @@ mod tests {
             let mut writer = RecordWriter::for_serialization(Vec::new());
             for position in 0..RECORDS_PER_FILE {
                 writer
-                    .write(file.record_id_at(position).unwrap(), |_| {
-                        Ok::<_, io::Error>(())
-                    })
+                    .write(record_id_at(file, position), |_| Ok::<_, io::Error>(()))
                     .unwrap();
             }
             writer.flush_buffer().await.unwrap();
@@ -334,7 +332,7 @@ mod tests {
             let stale_index = [&index_bytes[..trusted_count as usize * 8], &[0xff; 11]].concat();
             let trusted = (trusted_count != 0).then(|| {
                 RecordEndLocation::new(
-                    file.record_id_at(trusted_count - 1).unwrap(),
+                    record_id_at(file, trusted_count - 1),
                     LogFilePosition::new(trusted_count * 16),
                 )
             });
@@ -378,7 +376,7 @@ mod tests {
         let mut index_bytes = vec![0xff; count as usize * 8];
         index_bytes[count as usize * 8 - 8..].copy_from_slice(&(count * 16).to_le_bytes());
         let trusted = RecordEndLocation::new(
-            file.record_id_at(count - 1).unwrap(),
+            record_id_at(file, count - 1),
             LogFilePosition::new(count * 16),
         );
         store_pair(storage, file, &log_bytes, Some(&index_bytes)).await;

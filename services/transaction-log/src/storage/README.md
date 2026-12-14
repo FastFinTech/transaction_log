@@ -737,10 +737,12 @@ another case acquires the lock.
 `record_fixture` adapts independent literal records to an allocated stream by
 changing only the ID and CRC-32C trailer, without invoking the production encoder.
 Known complete byte fixtures, including a stream ID with a nonzero high byte,
-check that adaptation. A same-file fixture test verifies a second claim gets a
-different ID in the same root and preserves the first case's files. The consuming
-suites keep explicit expected endpoints/index bytes and run in parallel to expose
-accidental shared IDs or resets. This support changes test setup only; it makes
-no production recovery-throughput claim.
+check that adaptation. `record_id_at(file_id, index)` builds IDs for generated
+records from zero-based positions within their assigned file. It asserts that
+the index is within the file's capacity so a bad fixture fails during setup.
+A same-file fixture test verifies a second claim gets a different ID in the
+same root and preserves the first case's files. The consuming suites keep explicit
+expected endpoints and index bytes and run in parallel to expose accidental
+shared IDs or resets.
 
 </details>

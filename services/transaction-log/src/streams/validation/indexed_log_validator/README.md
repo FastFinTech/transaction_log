@@ -253,8 +253,8 @@ their ownership.
 The guards outlive file handles and completed I/O so cleanup can remove each
 stream's contents on normal scope exit or panic unwinding. They preserve the empty
 directory skeleton for later tests. Literal record templates are adapted to the
-allocated stream before corruption is introduced; full-file fixtures use that
-case's own identity.
+allocated stream before corruption is introduced. Full-file fixtures use the
+shared `record_id_at` helper for the assigned sequences of the case's log file.
 
 The focused validators' [shared test file](https://github.com/FastFinTech/transaction_log/blob/main/services/transaction-log/src/streams/validation/README.md#shared-test-file)
 separately exercises partial I/O, errors, cancellation and synchronization before

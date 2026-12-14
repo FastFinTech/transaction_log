@@ -330,7 +330,8 @@ builds an isolated provider, and then introduces the obstruction.
 Literal record templates keep fixed framing, sequences and payloads; a fixture
 helper adapts the stream ID and CRC independently of the production encoder. Known
 bytes check that adaptation, and expected endpoints/index bytes remain explicit.
-Full-file fixtures use each case's own stream. Provider suites cover metadata
+Full-file fixtures use the shared `record_id_at` helper to generate consecutive
+IDs for the case's stream and file. Provider suites cover metadata
 read limits, parsing and directory search; focused validators cover detailed
 synchronization, I/O failures and cancellation. These tests do not simulate power
 loss or cancellation inside filesystem deletion.

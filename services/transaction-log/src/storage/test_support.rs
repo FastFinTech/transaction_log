@@ -10,9 +10,12 @@ use std::{
 
 use conf::Conf;
 use tokio::sync::OnceCell;
-use transaction_log_exports::StreamId;
+use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
-use crate::configuration::{StorageConfiguration, StorageOptions};
+use crate::{
+    configuration::{StorageConfiguration, StorageOptions},
+    streams::{LogFileId, RECORDS_PER_FILE},
+};
 
 use super::{StorageError, StorageProvider};
 
@@ -164,9 +167,35 @@ pub(crate) fn record_fixture(stream_id: StreamId, template: &[u8]) -> Vec<u8> {
     bytes
 }
 
+/// Builds a fixture record ID from a zero-based position in its assigned file.
+pub(crate) fn record_id_at(file_id: LogFileId, index: u64) -> RecordId {
+    assert!(
+        index < RECORDS_PER_FILE,
+        "record index {index} is outside {file_id:?}"
+    );
+    let first = file_id.first_record_id().sequence_number().get();
+    let sequence = first
+        .checked_add(index)
+        .expect("record sequence number exhausted");
+    RecordId::new(file_id.stream_id(), SequenceNumber::new(sequence))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn record_ids_start_at_the_assigned_file_sequence() {
+        for stream_id in [StreamId::MIN, StreamId::MAX] {
+            let file_id = LogFileId::first(stream_id).next();
+            for (index, sequence) in [(0, 100_000), (1, 100_001), (99_999, 199_999)] {
+                assert_eq!(
+                    record_id_at(file_id, index),
+                    RecordId::new(stream_id, SequenceNumber::new(sequence))
+                );
+            }
+        }
+    }
 
     #[test]
     fn record_fixtures_match_independent_encodings() {

@@ -145,11 +145,7 @@ agreement. `iter_to` checks that agreement and owns its inclusive bounds.
 
 The crate-private `record_count_through(record_id)` gives the one-based count
 through the record in its naturally assigned file. Accepting no independent file
-ID avoids a possible mismatch. The inverse helper, `record_id_at(index)`, uses a
-zero-based index within a specified file; it rejects indexes at or above 100,000
-before adding them to the first sequence. Its `LogFileRecordIndexError` retains
-the file, rejected index and maximum index. This inverse helper currently serves
-location and validation tests without becoming a public construction API.
+ID avoids a possible mismatch.
 
 **Numeric exhaustion.** The last two representable ranges are:
 

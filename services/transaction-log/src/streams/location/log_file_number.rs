@@ -1,9 +1,9 @@
 use std::fmt;
 
+use getset::CopyGetters;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use transaction_log_exports::SequenceNumber;
-
-use super::LogFileNumberError;
 
 /// Number of consecutive sequence positions assigned to each ordinary log file.
 ///
@@ -42,7 +42,7 @@ impl LogFileNumber {
     /// It is not clamped, truncated or interpreted as a sequence number.
     pub const fn new(value: u64) -> Result<Self, LogFileNumberError> {
         if value > Self::MAX.0 {
-            return Err(LogFileNumberError::new(value));
+            return Err(LogFileNumberError { value });
         }
         Ok(Self(value))
     }
@@ -106,6 +106,22 @@ impl fmt::Display for LogFileNumber {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
     }
+}
+
+/// A raw file number with no corresponding representable sequence range.
+///
+/// Returned by [`LogFileNumber::new`] and its checked conversion. The rejected
+/// raw number is preserved by [`Self::value`]. This does not report invalid stream
+/// IDs, missing files, corrupt contents or other filesystem errors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error, CopyGetters)]
+#[getset(get_copy = "pub")]
+#[error(
+    "log file number {value} is outside the supported range 0..={}",
+    LogFileNumber::MAX
+)]
+pub struct LogFileNumberError {
+    /// Rejected raw file number, without clamping or truncation.
+    value: u64,
 }
 
 #[cfg(test)]
