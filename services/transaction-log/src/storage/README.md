@@ -3,8 +3,8 @@
 Manage the on-disk layout, file acquisition and metadata for transaction-log
 streams. The provider creates stream directories and fresh pairs, opens files for
 recovery, discovers logs, removes discarded ranges and persists checkpoints and
-established configuration. These operations are implemented; application startup
-integration remains planned.
+established configuration. Startup can read saved deployment settings after
+constructing a provider from a validated root.
 
 ## Types and modules
 
@@ -83,8 +83,8 @@ can be shared through `Arc<StorageProvider>` when multiple components need it.
 The configuration does not need its own `Arc` inside the provider.
 
 Callers construct configuration and await provider construction before using its
-methods. A returned provider has completed directory initialization. Application
-startup integration for the provider and per-stream recovery remains planned.
+methods. A returned provider has completed directory initialization, so reading
+saved clustering settings through it follows directory creation.
 
 #### Stream-directory initialization and failures
 
@@ -343,11 +343,9 @@ mode. Storage uses the configuration module's Serde representation directly.
 `clustering.json`. Reads are bounded to 4 KiB and validate through the domain
 types. Writes atomically replace the supplied metadata. Enforcing write-once
 establishment and retaining the permanent UUID/configuration belong to the
-clustering lifecycle caller, whose startup integration remains planned. See the
+clustering lifecycle caller. See the
 [provider metadata contract](#provider-metadata-operations) for concrete errors,
-interrupted writes and durability limits. UUID establishment, configuration
-comparison and startup integration remain deferred and are not provider
-responsibilities.
+interrupted writes and durability limits.
 
 `read_clustering_configuration().await` reads root `clustering.json`,
 bounds reads to 4 KiB and deserializes through the model's validation. Only the
