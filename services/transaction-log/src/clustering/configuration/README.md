@@ -83,6 +83,8 @@ Cluster requires the group. The raw parser already requires both `my_node_name`
 and `cluster_domain` whenever the group is activated. Conversion order is mode;
 group presence/absence; node parsing; domain parsing; membership construction.
 Errors preserve original mode/node input or wrap the concrete `HostnameError`.
+The conversion and its error type share `clustering_configuration.rs`, keeping
+the mode and field rules beside the errors they report.
 
 Shared agreement is ordinary `cluster_domain()` equality. Domain casing and
 surrounding whitespace normalize; a root dot remains significant because it
@@ -187,6 +189,9 @@ then each label in order for emptiness, length, characters and boundaries.
 Label indexes are zero-based and exclude the root label; character byte offsets
 refer to the trimmed input before lowercasing. For example, `"  DB._host  "`
 reports byte offset 3 while retaining the original input.
+
+The parser and both error types live in `hostname.rs`, alongside the tests that
+tie each failure reason to its validation rule.
 
 Label syntax follows [RFC 1123 section 2.1](https://www.rfc-editor.org/rfc/rfc1123.html#section-2.1);
 lengths account for DNS label length bytes and the root label in the 255-byte wire

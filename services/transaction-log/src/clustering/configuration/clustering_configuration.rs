@@ -1,7 +1,8 @@
 use crate::raw_configuration::RawClusteringConfiguration;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
-use super::{ClusterMembership, ClusteringConfigurationError, NodeName};
+use super::{ClusterMembership, HostnameError, NodeName};
 
 /// Validated deployment mode; persisted mode and runtime readiness are separate.
 /// Mode must remain permanent for initialized storage; startup enforcement is deferred.
@@ -44,6 +45,38 @@ impl TryFrom<RawClusteringConfiguration> for ClusteringConfiguration {
             }),
         }
     }
+}
+
+/// Failure to establish a validated deployment configuration from raw inputs.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum ClusteringConfigurationError {
+    /// Mode must be `single` or `cluster` after trimming.
+    #[error("invalid clustering mode: {value:?}; expected single or cluster")]
+    InvalidMode {
+        /// Original rejected mode.
+        value: String,
+    },
+    /// Node must be one of the three fixed slots.
+    #[error("invalid node name: {value:?}; expected master, replica-1 or replica-2")]
+    InvalidNodeName {
+        /// Original rejected node name.
+        value: String,
+    },
+    /// Cluster mode requires this input.
+    #[error("cluster mode requires {field}")]
+    MissingField {
+        /// Raw field name.
+        field: &'static str,
+    },
+    /// Single mode forbids cluster-only inputs, including empty strings.
+    #[error("single mode must not specify {field}")]
+    UnexpectedField {
+        /// Raw field name.
+        field: &'static str,
+    },
+    /// Failed DNS hostname validation.
+    #[error(transparent)]
+    Hostname(#[from] HostnameError),
 }
 
 #[cfg(test)]
