@@ -14,7 +14,7 @@ appends, recovery and [historical reads](crate::streams#historical-reads-and-liv
 | [`LogFileOffset`] | Distinguish a byte offset within a log file from a length, record count or index-file offset. |
 | [`RecordStartLocation`] | Pair a record ID with its inclusive byte start. |
 | [`RecordEndLocation`] | Pair a record ID with its exclusive byte end, after the CRC trailer. |
-| [`RecordRangeLocation`] / [`RecordRangeLocationError`] | Check the relationship between outer endpoints and enumerate the required file portions. |
+| [`RecordLocationRange`] / [`RecordLocationRangeError`] | Check the relationship between outer endpoints and enumerate the required file portions. |
 | [`LogFileRange`] | Describe an explicit byte span, a file prefix, a file postfix or an entire file. |
 
 [`RecordId`](transaction_log_exports::RecordId) and
@@ -28,7 +28,7 @@ Starting with a resolved byte offset and the record's encoded length, derive
 its exclusive end and locate its assigned file:
 
 ```rust
-use transaction_log::streams::{LogFileOffset, RecordRangeLocation, RecordStartLocation};
+use transaction_log::streams::{LogFileOffset, RecordLocationRange, RecordStartLocation};
 use transaction_log_exports::{RecordId, RecordLength, SequenceNumber, StreamId};
 
 let id = RecordId::new(StreamId::new(42)?, SequenceNumber::new(100_123));
@@ -39,7 +39,7 @@ assert_eq!(start.log_file_id().file_number().get(), 1);
 assert_eq!(end.record_id(), id);
 assert_eq!(end.offset().get(), 6_160);
 
-let range = RecordRangeLocation::new(start, end)?;
+let range = RecordLocationRange::new(start, end)?;
 assert_eq!(range.iter().count(), 1); // Equal record IDs describe one whole record.
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
@@ -57,14 +57,14 @@ offsets belong to different files, so the final offset can be smaller:
 
 ```rust
 use transaction_log::streams::{
-    LogFileOffset, LogFileRange, RecordEndLocation, RecordRangeLocation, RecordStartLocation,
+    LogFileOffset, LogFileRange, RecordEndLocation, RecordLocationRange, RecordStartLocation,
 };
 use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
 let id = |sequence| RecordId::new(StreamId::MIN, SequenceNumber::new(sequence));
 let start = RecordStartLocation::new(id(99_998), LogFileOffset::new(6_000_000));
 let end = RecordEndLocation::new(id(300_001), LogFileOffset::new(128));
-let range = RecordRangeLocation::new(start, end)?;
+let range = RecordLocationRange::new(start, end)?;
 let portions: Vec<_> = range.iter()
     .map(|(file, portion)| (file.file_number().get(), portion))
     .collect();
@@ -75,7 +75,7 @@ assert_eq!(portions, [
     (2, LogFileRange::EntireFile),
     (3, LogFileRange::FilePrefix { end_offset: LogFileOffset::new(128) }),
 ]);
-# Ok::<(), transaction_log::streams::RecordRangeLocationError>(())
+# Ok::<(), transaction_log::streams::RecordLocationRangeError>(())
 ```
 
 Collecting makes the four results easy to inspect here. Callers can consume the
@@ -241,14 +241,14 @@ existence, CRC validity or durability, and is not a recovery checkpoint.
 
 </details>
 
-### Record range locations
+### Record location ranges
 
-[`RecordRangeLocation::new`] accepts an inclusive first record and inclusive last
+[`RecordLocationRange::new`] accepts an inclusive first record and inclusive last
 record, represented by their outer byte boundaries. Equal IDs describe one whole
 record. It rejects different streams, decreasing sequences, a zero end offset,
 and an end at or before the start within the same file.
 
-Its [`iter()`](RecordRangeLocation::iter) yields `(LogFileId, LogFileRange)` pairs
+Its [`iter()`](RecordLocationRange::iter) yields `(LogFileId, LogFileRange)` pairs
 in file-number order:
 
 | Part of the request | Portion | Byte boundaries |
@@ -311,7 +311,7 @@ with `record_id` and `offset` fields.
 
 Deserialization validates identifier domains and rejects missing, duplicate or
 unknown object fields. Offsets retain their full `u64` range without checking
-storage. [`RecordRangeLocation`] has no Serde implementation; its constructor
+storage. [`RecordLocationRange`] has no Serde implementation; its constructor
 establishes endpoint relationships.
 
 <details>

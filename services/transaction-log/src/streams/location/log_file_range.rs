@@ -2,7 +2,7 @@ use super::LogFileOffset;
 
 /// Which bytes to read from the file paired with this value by a range iterator.
 ///
-/// [`super::RecordRangeLocation::iter`] returns `(LogFileId, LogFileRange)` items.
+/// [`super::RecordLocationRange::iter`] returns `(LogFileId, LogFileRange)` items.
 /// Explicit starts are inclusive and explicit ends exclusive, measured in bytes
 /// from the beginning of that log file. Explicit offsets use [`LogFileOffset`];
 /// zero is the implicit file start.

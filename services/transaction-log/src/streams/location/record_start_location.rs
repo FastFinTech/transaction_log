@@ -13,7 +13,7 @@ use super::{LogFileId, LogFileOffset, RecordEndLocation};
 /// This immutable metadata value stores a resolver's result without inspecting
 /// storage. It establishes no record validity, file existence or durability.
 /// Pair it with [`super::RecordEndLocation`] to construct a
-/// [`super::RecordRangeLocation`], which checks the relationship between endpoints.
+/// [`super::RecordLocationRange`], which checks the relationship between endpoints.
 /// The distinct endpoint types prevent accidentally swapping their roles.
 ///
 /// Serde uses named `record_id` and `offset` fields. Deserialization validates

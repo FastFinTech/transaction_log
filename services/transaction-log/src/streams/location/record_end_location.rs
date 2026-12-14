@@ -14,7 +14,7 @@ use super::{LogFileId, LogFileOffset, RecordStartLocation};
 /// This immutable metadata value stores a resolver's result without inspecting
 /// storage. It establishes no record validity, file existence or durability and
 /// is not a stream checkpoint. Pair it with [`super::RecordStartLocation`] to
-/// construct a [`super::RecordRangeLocation`]. The distinct endpoint types prevent
+/// construct a [`super::RecordLocationRange`]. The distinct endpoint types prevent
 /// accidentally swapping their roles.
 ///
 /// Serde uses named `record_id` and `offset` fields. Deserialization validates
@@ -37,7 +37,7 @@ impl RecordEndLocation {
     ///
     /// The file/index resolver must establish that this is the actual end of
     /// the record. The model does not substitute partial numeric validation for
-    /// reading storage. [`super::RecordRangeLocation::new`] checks this endpoint's
+    /// reading storage. [`super::RecordLocationRange::new`] checks this endpoint's
     /// relationship to a start, including rejecting a zero end offset.
     pub const fn new(record_id: RecordId, offset: LogFileOffset) -> Self {
         Self { record_id, offset }

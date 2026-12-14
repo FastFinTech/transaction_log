@@ -1,11 +1,10 @@
 use std::iter::FusedIterator;
 
 use getset::CopyGetters;
+use thiserror::Error;
+use transaction_log_exports::{SequenceNumber, StreamId};
 
-use super::{
-    LogFileId, LogFileOffset, LogFileRange, RecordEndLocation, RecordRangeLocationError,
-    RecordStartLocation,
-};
+use super::{LogFileId, LogFileOffset, LogFileRange, RecordEndLocation, RecordStartLocation};
 
 /// Outer byte boundaries of an inclusive range of records in one stream.
 ///
@@ -25,7 +24,7 @@ use super::{
 /// is not a persisted representation, and no separate single-record model is needed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, CopyGetters)]
 #[getset(get_copy = "pub")]
-pub struct RecordRangeLocation {
+pub struct RecordLocationRange {
     /// First included record and its inclusive byte start in its own log file.
     start: RecordStartLocation,
     /// Last included record and its exclusive byte end, including its CRC.
@@ -35,7 +34,7 @@ pub struct RecordRangeLocation {
     end: RecordEndLocation,
 }
 
-impl RecordRangeLocation {
+impl RecordLocationRange {
     /// Stores resolved endpoints after checking their internal ordering.
     ///
     /// The supplied byte offsets must come from the file/index resolver. This
@@ -44,50 +43,50 @@ impl RecordRangeLocation {
     /// CRCs or readable file extents. Those checks remain with the resolver.
     ///
     /// ```
-    /// use transaction_log::streams::{LogFileOffset, RecordEndLocation, RecordRangeLocation, RecordStartLocation};
+    /// use transaction_log::streams::{LogFileOffset, RecordEndLocation, RecordLocationRange, RecordStartLocation};
     /// use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
     ///
     /// let id = RecordId::new(StreamId::MIN, SequenceNumber::MIN);
     /// let start = RecordStartLocation::new(id, LogFileOffset::new(0));
     /// let end = RecordEndLocation::new(id, LogFileOffset::new(16));
-    /// let range = RecordRangeLocation::new(start, end)?;
+    /// let range = RecordLocationRange::new(start, end)?;
     /// assert_eq!(range.start().offset(), LogFileOffset::new(0));
     /// assert_eq!(range.end().record_id(), id);
     /// assert_eq!(range.iter().count(), 1);
-    /// # Ok::<(), transaction_log::streams::RecordRangeLocationError>(())
+    /// # Ok::<(), transaction_log::streams::RecordLocationRangeError>(())
     /// ```
     ///
     /// Endpoint roles cannot be swapped:
     ///
     /// ```compile_fail,E0308
-    /// use transaction_log::streams::{LogFileOffset, RecordEndLocation, RecordRangeLocation, RecordStartLocation};
+    /// use transaction_log::streams::{LogFileOffset, RecordEndLocation, RecordLocationRange, RecordStartLocation};
     /// use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
     ///
     /// let id = RecordId::new(StreamId::MIN, SequenceNumber::MIN);
     /// let start = RecordStartLocation::new(id, LogFileOffset::new(0));
     /// let end = RecordEndLocation::new(id, LogFileOffset::new(16));
-    /// let _ = RecordRangeLocation::new(end, start);
+    /// let _ = RecordLocationRange::new(end, start);
     /// ```
     ///
     /// # Errors
     ///
-    /// Returns [`RecordRangeLocationError`] for different streams, a last sequence
+    /// Returns [`RecordLocationRangeError`] for different streams, a last sequence
     /// before the first, a zero end offset, or an end at/before the start within
     /// a single file. Offsets belonging to different files are not compared.
     pub fn new(
         start: RecordStartLocation,
         end: RecordEndLocation,
-    ) -> Result<Self, RecordRangeLocationError> {
+    ) -> Result<Self, RecordLocationRangeError> {
         let start_record_id = start.record_id();
         let end_record_id = end.record_id();
         if start_record_id.stream_id() != end_record_id.stream_id() {
-            return Err(RecordRangeLocationError::DifferentStreams {
+            return Err(RecordLocationRangeError::DifferentStreams {
                 start_stream_id: start_record_id.stream_id(),
                 end_stream_id: end_record_id.stream_id(),
             });
         }
         if start_record_id.sequence_number() > end_record_id.sequence_number() {
-            return Err(RecordRangeLocationError::ReversedRecords {
+            return Err(RecordLocationRangeError::ReversedRecords {
                 start_sequence_number: start_record_id.sequence_number(),
                 end_sequence_number: end_record_id.sequence_number(),
             });
@@ -103,7 +102,7 @@ impl RecordRangeLocation {
             LogFileOffset::new(0)
         };
         if end.offset() <= end_file_start {
-            return Err(RecordRangeLocationError::InvalidByteSpan {
+            return Err(RecordLocationRangeError::InvalidByteSpan {
                 log_file_id: end_file,
                 start_offset: end_file_start,
                 end_offset: end.offset(),
@@ -158,13 +157,52 @@ impl RecordRangeLocation {
     }
 }
 
+/// Inconsistent endpoints supplied to [`RecordLocationRange::new`].
+///
+/// These errors describe the range representation. File/index I/O, actual
+/// record validation and agreement with readable storage are separate concerns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum RecordLocationRangeError {
+    /// Range endpoints belong to different logical streams.
+    #[error("record range starts in stream {start_stream_id} and ends in stream {end_stream_id}")]
+    DifferentStreams {
+        /// Stream containing the requested first record.
+        start_stream_id: StreamId,
+        /// Stream containing the requested last record.
+        end_stream_id: StreamId,
+    },
+    /// The requested last sequence precedes the first sequence.
+    #[error(
+        "record range starts at sequence {start_sequence_number} after its end {end_sequence_number}"
+    )]
+    ReversedRecords {
+        /// Requested first sequence.
+        start_sequence_number: SequenceNumber,
+        /// Requested last sequence.
+        end_sequence_number: SequenceNumber,
+    },
+    /// The last file's known byte end is at or before its known byte start.
+    #[error(
+        "record range has an empty or reversed byte span {}..{} in {log_file_id:?}",
+        .start_offset.get(), .end_offset.get()
+    )]
+    InvalidByteSpan {
+        /// File containing the invalid bounded span or prefix.
+        log_file_id: LogFileId,
+        /// Supplied start for a single file, or zero for a later file's prefix.
+        start_offset: LogFileOffset,
+        /// Supplied exclusive end in this same file.
+        end_offset: LogFileOffset,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
     use super::{
-        LogFileId, LogFileOffset, LogFileRange, RecordEndLocation, RecordRangeLocation,
-        RecordRangeLocationError, RecordStartLocation,
+        LogFileId, LogFileOffset, LogFileRange, RecordEndLocation, RecordLocationRange,
+        RecordLocationRangeError, RecordStartLocation,
     };
     use crate::streams::LogFileNumber;
 
@@ -185,7 +223,7 @@ mod tests {
             let id = RecordId::new(stream_id, SequenceNumber::new(sequence));
             let start_location = RecordStartLocation::new(id, LogFileOffset::new(start));
             let end_location = RecordEndLocation::new(id, LogFileOffset::new(end));
-            let location = RecordRangeLocation::new(start_location, end_location).unwrap();
+            let location = RecordLocationRange::new(start_location, end_location).unwrap();
             let file_id = LogFileId::new(stream_id, LogFileNumber::new(file_number).unwrap());
 
             assert_eq!(location.start(), start_location);
@@ -210,7 +248,7 @@ mod tests {
         let start = RecordId::new(StreamId::MIN, SequenceNumber::new(100_010));
         let end = RecordId::new(StreamId::MIN, SequenceNumber::new(100_020));
         // An inclusive request for records 10..=20 covers eleven records.
-        let location = RecordRangeLocation::new(
+        let location = RecordLocationRange::new(
             RecordStartLocation::new(start, LogFileOffset::new(160)),
             RecordEndLocation::new(end, LogFileOffset::new(336)),
         )
@@ -232,7 +270,7 @@ mod tests {
         let stream_id = StreamId::new(42).unwrap();
         let start = RecordId::new(stream_id, SequenceNumber::new(99_998));
         let end = RecordId::new(stream_id, SequenceNumber::new(300_001));
-        let location = RecordRangeLocation::new(
+        let location = RecordLocationRange::new(
             RecordStartLocation::new(start, LogFileOffset::new(1_599_968)),
             RecordEndLocation::new(end, LogFileOffset::new(32)),
         )
@@ -271,7 +309,7 @@ mod tests {
     fn adjacent_boundary_records_need_no_entire_file_item() {
         let start = RecordId::new(StreamId::MIN, SequenceNumber::new(99_999));
         let end = RecordId::new(StreamId::MIN, SequenceNumber::new(100_000));
-        let location = RecordRangeLocation::new(
+        let location = RecordLocationRange::new(
             RecordStartLocation::new(start, LogFileOffset::new(1_599_984)),
             RecordEndLocation::new(end, LogFileOffset::new(16)),
         )
@@ -332,7 +370,7 @@ mod tests {
             ),
         ] {
             let end = RecordId::new(StreamId::MIN, SequenceNumber::new(last_sequence));
-            let location = RecordRangeLocation::new(
+            let location = RecordLocationRange::new(
                 RecordStartLocation::new(start, LogFileOffset::new(0)),
                 RecordEndLocation::new(end, LogFileOffset::new(1_600_000)),
             )
@@ -352,7 +390,7 @@ mod tests {
             SequenceNumber::new(18_446_744_073_709_499_999),
         );
         let end = RecordId::new(StreamId::MAX, SequenceNumber::MAX);
-        let location = RecordRangeLocation::new(
+        let location = RecordLocationRange::new(
             RecordStartLocation::new(start, LogFileOffset::new(1_599_984)),
             RecordEndLocation::new(end, LogFileOffset::new(825_856)),
         )
@@ -385,7 +423,7 @@ mod tests {
     fn full_sequence_domain_can_be_iterated_progressively_without_a_file_list() {
         let start = RecordId::new(StreamId::MIN, SequenceNumber::MIN);
         let end = RecordId::new(StreamId::MIN, SequenceNumber::MAX);
-        let location = RecordRangeLocation::new(
+        let location = RecordLocationRange::new(
             RecordStartLocation::new(start, LogFileOffset::new(0)),
             RecordEndLocation::new(end, LogFileOffset::new(825_856)),
         )
@@ -421,24 +459,24 @@ mod tests {
         let start = RecordId::new(StreamId::MIN, SequenceNumber::new(20));
         let other_stream = RecordId::new(StreamId::MAX, SequenceNumber::new(20));
         assert_eq!(
-            RecordRangeLocation::new(
+            RecordLocationRange::new(
                 RecordStartLocation::new(start, LogFileOffset::new(320)),
                 RecordEndLocation::new(other_stream, LogFileOffset::new(336)),
             )
             .unwrap_err(),
-            RecordRangeLocationError::DifferentStreams {
+            RecordLocationRangeError::DifferentStreams {
                 start_stream_id: StreamId::MIN,
                 end_stream_id: StreamId::MAX,
             }
         );
         let earlier = RecordId::new(StreamId::MIN, SequenceNumber::new(19));
         assert_eq!(
-            RecordRangeLocation::new(
+            RecordLocationRange::new(
                 RecordStartLocation::new(start, LogFileOffset::new(320)),
                 RecordEndLocation::new(earlier, LogFileOffset::new(336)),
             )
             .unwrap_err(),
-            RecordRangeLocationError::ReversedRecords {
+            RecordLocationRangeError::ReversedRecords {
                 start_sequence_number: SequenceNumber::new(20),
                 end_sequence_number: SequenceNumber::new(19),
             }
@@ -447,11 +485,11 @@ mod tests {
         let first = RecordId::new(StreamId::MIN, SequenceNumber::new(100_000));
         let last = RecordId::new(StreamId::MIN, SequenceNumber::new(99_999));
         assert!(matches!(
-            RecordRangeLocation::new(
+            RecordLocationRange::new(
                 RecordStartLocation::new(first, LogFileOffset::new(0)),
                 RecordEndLocation::new(last, LogFileOffset::new(1_600_000)),
             ),
-            Err(RecordRangeLocationError::ReversedRecords { .. })
+            Err(RecordLocationRangeError::ReversedRecords { .. })
         ));
     }
 
@@ -460,12 +498,12 @@ mod tests {
         let id = RecordId::new(StreamId::MIN, SequenceNumber::MIN);
         for (start, end) in [(0, 0), (16, 16), (32, 16), (u64::MAX, 16)] {
             assert_eq!(
-                RecordRangeLocation::new(
+                RecordLocationRange::new(
                     RecordStartLocation::new(id, LogFileOffset::new(start)),
                     RecordEndLocation::new(id, LogFileOffset::new(end)),
                 )
                 .unwrap_err(),
-                RecordRangeLocationError::InvalidByteSpan {
+                RecordLocationRangeError::InvalidByteSpan {
                     log_file_id: LogFileId::new(StreamId::MIN, LogFileNumber::MIN),
                     start_offset: LogFileOffset::new(start),
                     end_offset: LogFileOffset::new(end),
@@ -474,16 +512,33 @@ mod tests {
         }
         let later = RecordId::new(StreamId::MIN, SequenceNumber::new(100_000));
         assert_eq!(
-            RecordRangeLocation::new(
+            RecordLocationRange::new(
                 RecordStartLocation::new(id, LogFileOffset::new(0)),
                 RecordEndLocation::new(later, LogFileOffset::new(0)),
             )
             .unwrap_err(),
-            RecordRangeLocationError::InvalidByteSpan {
+            RecordLocationRangeError::InvalidByteSpan {
                 log_file_id: LogFileId::new(StreamId::MIN, LogFileNumber::new(1).unwrap()),
                 start_offset: LogFileOffset::new(0),
                 end_offset: LogFileOffset::new(0),
             }
+        );
+    }
+
+    #[test]
+    fn invalid_byte_span_displays_offsets_as_full_width_numbers() {
+        let file = LogFileId::first(StreamId::MIN);
+        let error = RecordLocationRangeError::InvalidByteSpan {
+            log_file_id: file,
+            start_offset: LogFileOffset::new(u64::MAX),
+            end_offset: LogFileOffset::new(4_294_967_296),
+        };
+
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "record range has an empty or reversed byte span 18446744073709551615..4294967296 in {file:?}"
+            )
         );
     }
 }

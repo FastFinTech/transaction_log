@@ -11,7 +11,7 @@ use transaction_log_exports::{RecordId, RecordLength, SequenceNumber, StreamId};
 use crate::storage::StorageProvider;
 
 use super::{
-    LogFileId, LogFileOffset, LogFileRange, RecordEndLocation, RecordRangeLocation,
+    LogFileId, LogFileOffset, LogFileRange, RecordEndLocation, RecordLocationRange,
     RecordStartLocation, index_writer::INDEX_ENTRY_LEN,
 };
 
@@ -63,7 +63,7 @@ pub(crate) async fn stream_recovered_records(
         );
     }
 
-    let range = RecordRangeLocation::new(
+    let range = RecordLocationRange::new(
         RecordStartLocation::new(first, start_offset),
         RecordEndLocation::new(last, end_offset),
     )?;
