@@ -2,9 +2,10 @@ use std::iter::FusedIterator;
 
 use getset::CopyGetters;
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
-use super::{LogFileIdRangeError, LogFileNumber, RECORDS_PER_FILE};
+use super::{LogFileNumber, RECORDS_PER_FILE};
 
 /// Identifies one stream's log file by its zero-based sequence range.
 ///
@@ -131,16 +132,16 @@ impl LogFileId {
     ///
     /// # Errors
     ///
-    /// Returns [`LogFileIdRangeError`] for different streams or reversed file bounds.
+    /// Returns [`LogFileIdBoundsError`] for different streams or reversed file bounds.
     pub fn iter_to(
         self,
         last: Self,
-    ) -> Result<impl FusedIterator<Item = Self>, LogFileIdRangeError> {
+    ) -> Result<impl FusedIterator<Item = Self>, LogFileIdBoundsError> {
         if self.stream_id != last.stream_id {
-            return Err(LogFileIdRangeError::DifferentStreams { first: self, last });
+            return Err(LogFileIdBoundsError::DifferentStreams { first: self, last });
         }
         if self.file_number > last.file_number {
-            return Err(LogFileIdRangeError::ReversedFiles { first: self, last });
+            return Err(LogFileIdBoundsError::ReversedFiles { first: self, last });
         }
         Ok(std::iter::successors(Some(self), move |file| {
             if *file == last {
@@ -150,6 +151,27 @@ impl LogFileId {
             }
         }))
     }
+}
+
+/// Invalid endpoints for inclusive enumeration of log-file identities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum LogFileIdBoundsError {
+    /// The endpoints belong to different streams.
+    #[error("log-file range endpoints belong to different streams: {first:?} through {last:?}")]
+    DifferentStreams {
+        /// Requested first file.
+        first: LogFileId,
+        /// Requested last file.
+        last: LogFileId,
+    },
+    /// The last file precedes the first within the same stream.
+    #[error("log-file range is reversed: {first:?} through {last:?}")]
+    ReversedFiles {
+        /// Requested first file.
+        first: LogFileId,
+        /// Requested last file.
+        last: LogFileId,
+    },
 }
 
 #[cfg(test)]
@@ -200,16 +222,16 @@ mod tests {
 
     #[test]
     fn iteration_rejects_different_streams_and_reversed_files() {
-        use super::LogFileIdRangeError;
+        use super::LogFileIdBoundsError;
 
         let first = LogFileId::new(StreamId::MIN, LogFileNumber::new(2).unwrap());
         let other_stream = LogFileId::new(StreamId::MAX, LogFileNumber::new(3).unwrap());
         assert!(
-            matches!(first.iter_to(other_stream), Err(LogFileIdRangeError::DifferentStreams { first: actual_first, last }) if actual_first == first && last == other_stream)
+            matches!(first.iter_to(other_stream), Err(LogFileIdBoundsError::DifferentStreams { first: actual_first, last }) if actual_first == first && last == other_stream)
         );
         let earlier = LogFileId::new(StreamId::MIN, LogFileNumber::new(1).unwrap());
         assert!(
-            matches!(first.iter_to(earlier), Err(LogFileIdRangeError::ReversedFiles { first: actual_first, last }) if actual_first == first && last == earlier)
+            matches!(first.iter_to(earlier), Err(LogFileIdBoundsError::ReversedFiles { first: actual_first, last }) if actual_first == first && last == earlier)
         );
     }
 

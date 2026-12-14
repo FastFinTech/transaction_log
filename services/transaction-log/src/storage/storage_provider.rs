@@ -664,7 +664,7 @@ mod tests {
 
     use crate::{
         storage::test_support::{storage_configuration, storage_fixture},
-        streams::{LogFileIdRangeError, LogFileNumber},
+        streams::{LogFileIdBoundsError, LogFileNumber},
     };
 
     use super::{LogFileId, StorageError, StorageProvider, StreamId};
@@ -1466,14 +1466,14 @@ mod tests {
         for (last, expected) in [
             (
                 earlier,
-                LogFileIdRangeError::ReversedFiles {
+                LogFileIdBoundsError::ReversedFiles {
                     first,
                     last: earlier,
                 },
             ),
             (
                 other_stream,
-                LogFileIdRangeError::DifferentStreams {
+                LogFileIdBoundsError::DifferentStreams {
                     first,
                     last: other_stream,
                 },
@@ -1492,7 +1492,7 @@ mod tests {
                 source
                     .get_ref()
                     .unwrap()
-                    .downcast_ref::<LogFileIdRangeError>(),
+                    .downcast_ref::<LogFileIdBoundsError>(),
                 Some(&expected)
             );
         }

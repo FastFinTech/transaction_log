@@ -9,7 +9,7 @@ appends, recovery and [historical reads](crate::streams#historical-reads-and-liv
 | Type or constant | Responsibility |
 | --- | --- |
 | [`LogFileNumber`] / [`LogFileNumberError`] | Represent a checked file number and report rejected raw numbers. |
-| [`LogFileId`] / [`LogFileIdRangeError`] | Combine stream and file identities, map assigned record ranges, and enumerate matching files. |
+| [`LogFileId`] / [`LogFileIdBoundsError`] | Combine stream and file identities, map assigned record ranges, and enumerate matching files. |
 | [`RECORDS_PER_FILE`] | Assign 100,000 consecutive sequence positions to each ordinary log file. |
 | [`LogFileOffset`] | Distinguish a byte offset within a log file from a length, record count or index-file offset. |
 | [`RecordStartLocation`] | Pair a record ID with its inclusive byte start. |
@@ -101,8 +101,8 @@ file by dividing the sequence number by [`RECORDS_PER_FILE`].
 
 `first_record_id()` and `last_record_id()` describe assigned endpoints, including
 for a partial or nonexistent file. `LogFileId::first(stream)` means logical file
-zero. `iter_to(last)` includes both file IDs and rejects different streams or
-reversed file numbers.
+zero. [`LogFileId::iter_to`] includes both endpoints and returns
+[`LogFileIdBoundsError`] for different streams or reversed file numbers.
 
 <details>
 <summary>Design and maintenance notes</summary>

@@ -15,9 +15,9 @@ pub use index_reader::{IndexReadError, IndexReader};
 pub use index_writer::{IndexWriteError, IndexWriter};
 pub use indexed_log_writer::{AppendOutcome, IndexedLogWriteError, IndexedLogWriter};
 pub use location::{
-    LogFileId, LogFileIdRangeError, LogFileNumber, LogFileNumberError, LogFileOffset, LogFileRange,
-    RECORDS_PER_FILE, RecordEndLocation, RecordRangeLocation, RecordRangeLocationError,
-    RecordStartLocation,
+    LogFileId, LogFileIdBoundsError, LogFileNumber, LogFileNumberError, LogFileOffset,
+    LogFileRange, RECORDS_PER_FILE, RecordEndLocation, RecordRangeLocation,
+    RecordRangeLocationError, RecordStartLocation,
 };
 pub use stream_checkpoint::StreamCheckpoint;
 pub use stream_initializer::{InitializedStream, StreamInitializer};

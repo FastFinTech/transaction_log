@@ -81,8 +81,11 @@ owns construction and output completion.
   exports crates under `services/`. Application policy belongs in the application,
   rather than being imposed by a reusable library.
 - Group associated types in module folders, normally with one type per file and
-  a thin `mod.rs` containing declarations, documentation and re-exports. Preserve
-  documented exceptions, including the writer's mode markers beside its struct.
+  a thin `mod.rs` containing declarations, documentation and re-exports. Define
+  an error in the same file as its sole owning type. Ownership follows the type
+  whose operations produce the error, even when other callers propagate or
+  handle it. Preserve documented exceptions, including the writer's mode
+  markers beside its struct.
 - Prefer direct, readable control flow. Extract helpers for a meaningful contract
   or reuse; moving the same complexity into several helpers is not simplification.
   Use names that distinguish payload length, encoded record length and batch size.

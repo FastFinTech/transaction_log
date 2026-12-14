@@ -487,7 +487,7 @@ deletions. Checkpoint publication waits for successful cleanup.
 `remove_log_and_index(first..=last).await` accepts an inclusive range of
 `LogFileId`s from one stream. It validates both endpoints through `iter_to` before
 any I/O: different streams or reversed bounds return `StorageError::Io` at the
-first log's path, with `InvalidInput` and the original `LogFileIdRangeError` as
+first log's path, with `InvalidInput` and the original `LogFileIdBoundsError` as
 its cause. It enumerates lazily in ascending order, removes each log before its
 index, accepts `NotFound` and preserves other concrete filesystem errors.
 It removes no directories, creates nothing and leaves entries outside the range
