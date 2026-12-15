@@ -178,10 +178,9 @@ and stays exhausted afterward, including at the numeric maximum.
 I/O or storage validation. An offset carries no file identity or endpoint role.
 Its numeric ordering has file-order meaning only when the file is known to match.
 
-`advance(RecordLength)` and `retreat(RecordLength)` return a new offset within the
-same file. They use the total encoded length, leave the original unchanged, and
-panic on overflow or underflow in both debug and release. They do not rotate files
-or discover record boundaries.
+[`LogFileOffset::advance`] adds the total encoded record length within the same
+file. It leaves the original offset unchanged and panics if the sum overflows
+`u64` in either debug or release builds.
 
 <details>
 <summary>Design and maintenance notes</summary>
@@ -192,11 +191,9 @@ The distinct types prevent accidentally substituting a length, record count or
 file number for an offset. Index-entry values are log offsets, while addresses
 within the index file remain separate `u64` offsets.
 
-Arithmetic is limited to the named, `const` methods rather than general numeric
-operators or implicit conversions. Both reuse the validity established by
-`RecordLength`; subtracting exactly the current offset returns zero. Callers supply
-the length of the intended record. Raw values are extracted explicitly with `get()`
-at file I/O and index-encoding boundaries.
+The `const` arithmetic method takes a validated `RecordLength`. Callers supply
+the actual encoded length of the intended record and use `get()` to extract raw
+offsets at file I/O and index-encoding boundaries.
 
 A raw offset cannot establish a readable extent or record boundary. The type
 therefore accepts all `u64` values, and enclosing endpoint/range types establish
@@ -216,11 +213,10 @@ CRC trailer. Both retain the ID of that record, expose read-only `record_id()` a
 | `RecordStartLocation::new(id, offset)` / `RecordEndLocation::new(id, offset)` | Store supplied metadata without checking it against storage. |
 | `start.to_end(length)` | Keep the same record ID and file; add its full encoded length to the byte start. |
 | `end.next_record_start()` | Advance the record ID; keep the end offset in the same file or reset to zero in the next file. |
-| `start.to_next(length)` | Derive the current record's end, then the next record's start. |
 
-A file's last record ends in that same file. Advancing to the next record is a
-separate operation. The caller supplies the current record's actual length;
-these helpers compute metadata and inherit the offset and sequence panic contracts.
+A file's last record ends in that same file. `to_end` takes the current record's
+actual encoded length and inherits the offset overflow contract.
+`next_record_start` inherits the sequence exhaustion contract.
 
 <details>
 <summary>Design and maintenance notes</summary>
@@ -231,12 +227,11 @@ or zero for the first record in a file. The start's ID still identifies the
 requested record. An end lookup uses that record's own index entry. No redundant
 file ID or path is stored alongside the record ID.
 
-`to_end` delegates byte arithmetic to `LogFileOffset::advance`; the validator
-and indexed writer use the same helper for their index offsets and progress.
-It never advances the sequence or rotates the file. `to_next` composes it with
-`next_record_start`, keeping those rules in one place. There is no reverse
-conversion from the next start to the previous end: byte zero in a new file
-cannot reveal the preceding file's length.
+`to_end` delegates byte arithmetic to `LogFileOffset::advance`. The validator and
+indexed writer use that calculation for index offsets and progress. Advancing
+the sequence and handling rotation belong to `next_record_start`. After rotation
+the new start records byte zero, and the previous end retains the prior file's
+length.
 
 **Type roles and storage validity.** Separate endpoint types prevent swapped
 range arguments without implicit conversions. Infallible endpoint constructors
@@ -383,9 +378,9 @@ iterator from redefining its own expected results. The existing coverage include
 | --- | --- |
 | File-number domains and mapping | Raw rejection, sequence conversion, assigned ranges, stream preservation, display/zero padding, native layout and checked successors. |
 | Inclusive file enumeration | Equal and multiple bounds, different-stream/reversed-range errors, lazy traversal and repeated exhaustion. |
-| Offset arithmetic | Full-width offsets above 4 GiB, minimum/maximum record lengths, unchanged originals, const use, exact zero/maximum results and checked overflow/underflow. |
+| Offset arithmetic | Full-width offsets above 4 GiB, minimum/maximum record lengths, unchanged originals, const use, exact maximum results and checked overflow. |
 | Endpoint identity and rotation | Inclusive starts and exclusive ends preserve their records; only the next-start operation resets to zero across a file boundary. |
-| `to_end` and `to_next` | Literal expected offsets and IDs across file boundaries, nonzero/high offsets and both stream limits, independently of the helper composition. |
+| `to_end` | Literal expected offsets and IDs for records in different files, nonzero/high offsets, both stream limits and checked offset overflow. |
 | Range validation and portions | Single records, partial single-file requests, every multi-file role, adjacent/exact boundaries, independently sized endpoint files and each typed rejection. |
 | Large ranges | A full-domain test consumes only a few items, establishing lazy enumeration without a file list; existing numeric-end tests establish termination. |
 | Serde metadata | Literal field shapes, integer/domain limits, propagated constructor errors, missing/duplicate/unknown fields, invalid numeric types, truncation and trailing garbage. |

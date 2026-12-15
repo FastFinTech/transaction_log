@@ -68,25 +68,6 @@ impl RecordStartLocation {
     pub const fn to_end(self, record_length: RecordLength) -> RecordEndLocation {
         RecordEndLocation::new(self.record_id, self.offset.advance(record_length))
     }
-
-    /// Derives the next record's inclusive start using this record's encoded length.
-    ///
-    /// Advances the record ID and adds the length within the same file. When the
-    /// next record belongs to another file, its start offset is zero.
-    /// The caller supplies this record's length, not the next record's length.
-    /// This derives metadata only and does not prove either record exists.
-    ///
-    /// Delegates to [`Self::to_end`] and [`RecordEndLocation::next_record_start`]
-    /// so byte arithmetic and file rotation retain their existing contracts.
-    ///
-    /// # Panics
-    ///
-    /// Panics on byte-offset overflow or sequence exhaustion through those
-    /// helpers, in both debug and release.
-    #[inline]
-    pub fn to_next(self, record_length: RecordLength) -> Self {
-        self.to_end(record_length).next_record_start()
-    }
 }
 
 #[cfg(test)]
@@ -130,37 +111,6 @@ mod tests {
         for offset in [u64::MAX - 15, u64::MAX] {
             let start = RecordStartLocation::new(record_id, LogFileOffset::new(offset));
             assert!(std::panic::catch_unwind(|| start.to_end(RecordLength::MIN)).is_err());
-        }
-    }
-
-    #[test]
-    fn to_next_advances_the_record_and_resets_the_offset_at_file_rotation() {
-        for stream_id in [StreamId::MIN, StreamId::MAX] {
-            for (sequence, offset, length, next_sequence, next_offset) in [
-                (0, 0, RecordLength::MIN, 1, 16),
-                (0, 0, RecordLength::MAX, 1, 65_535),
-                (42, 100, RecordLength::new(21).unwrap(), 43, 121),
-                (
-                    99_998,
-                    6_553_368_930,
-                    RecordLength::MAX,
-                    99_999,
-                    6_553_434_465,
-                ),
-                (99_999, 6_553_434_465, RecordLength::MAX, 100_000, 0),
-                (100_000, 0, RecordLength::MIN, 100_001, 16),
-            ] {
-                let start = RecordStartLocation::new(
-                    RecordId::new(stream_id, SequenceNumber::new(sequence)),
-                    LogFileOffset::new(offset),
-                );
-                let expected = RecordStartLocation::new(
-                    RecordId::new(stream_id, SequenceNumber::new(next_sequence)),
-                    LogFileOffset::new(next_offset),
-                );
-
-                assert_eq!(start.to_next(length), expected);
-            }
         }
     }
 

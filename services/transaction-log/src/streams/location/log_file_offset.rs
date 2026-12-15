@@ -21,7 +21,6 @@ use transaction_log_exports::RecordLength;
 /// let offset = LogFileOffset::new(4_294_967_296);
 /// let end = offset.advance(RecordLength::MIN);
 /// assert_eq!(end.get(), 4_294_967_312);
-/// assert_eq!(end.retreat(RecordLength::MIN), offset);
 /// assert_eq!(offset.get(), 4_294_967_296);
 /// ```
 ///
@@ -74,26 +73,6 @@ impl LogFileOffset {
                 .expect("log file offset overflow"),
         )
     }
-
-    /// Returns an offset one encoded record length behind, leaving `self` unchanged.
-    ///
-    /// Subtracts the complete header, payload and CRC length within the same file.
-    /// This does not discover the preceding record or its length, change record IDs
-    /// or cross into a previous file. The caller must supply the appropriate length.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the length exceeds this offset, in debug and release.
-    /// Subtracting exactly the offset returns zero.
-    #[inline]
-    #[must_use]
-    pub const fn retreat(self, length: RecordLength) -> Self {
-        Self(
-            self.0
-                .checked_sub(length.get())
-                .expect("log file offset underflow"),
-        )
-    }
 }
 
 #[cfg(test)]
@@ -112,11 +91,9 @@ mod tests {
     }
 
     #[test]
-    fn moves_by_the_encoded_length_without_mutating_the_original() {
+    fn advances_by_the_encoded_length_without_mutating_the_original() {
         const END: LogFileOffset = LogFileOffset::new(123).advance(RecordLength::MIN);
-        const START: LogFileOffset = END.retreat(RecordLength::MIN);
         assert_eq!(END.get(), 139);
-        assert_eq!(START.get(), 123);
 
         for (start, length, end) in [
             (0, RecordLength::MIN, 16),
@@ -129,7 +106,6 @@ mod tests {
             let start_offset = LogFileOffset::new(start);
             let end_offset = LogFileOffset::new(end);
             assert_eq!(start_offset.advance(length), end_offset);
-            assert_eq!(end_offset.retreat(length), start_offset);
             assert_eq!(start_offset.get(), start);
             assert_eq!(end_offset.get(), end);
         }
@@ -144,18 +120,6 @@ mod tests {
         ] {
             let offset = LogFileOffset::new(offset);
             assert!(std::panic::catch_unwind(|| offset.advance(length)).is_err());
-        }
-    }
-
-    #[test]
-    fn retreating_before_zero_panics_instead_of_wrapping() {
-        for (offset, length) in [
-            (0, RecordLength::MIN),
-            (15, RecordLength::MIN),
-            (65_534, RecordLength::MAX),
-        ] {
-            let offset = LogFileOffset::new(offset);
-            assert!(std::panic::catch_unwind(|| offset.retreat(length)).is_err());
         }
     }
 }

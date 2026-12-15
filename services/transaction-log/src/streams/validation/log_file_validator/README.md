@@ -196,10 +196,9 @@ The `count < RECORDS_PER_FILE` guard keeps that next record in the current file,
 so constructing its start directly avoids the general rotation calculation in
 `next_record_start()`. After matching its ID, `RecordStartLocation::to_end` computes
 the end once from the actual encoded length. Acceptance advances the count and
-endpoint together and appends that end to the suffix vector. No separate mutable
-byte offset or expected ID can drift out of agreement, and no second `to_next()`
-calculation is needed. The caller receives the complete findings rather than
-reconstructing an endpoint from a count or offsets.
+endpoint together and appends that end to the suffix vector. The endpoint keeps
+the accepted ID and offset together and supplies the following record's start.
+The caller receives that endpoint with the complete scan findings.
 
 **Diagnosing a full file.** At the record cap, the scanner compares the accepted
 end with the original whole-file EOF, including trusted bytes. This detects every
