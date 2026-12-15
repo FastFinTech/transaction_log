@@ -10,6 +10,8 @@ appends, recovery and [historical reads](crate::streams#historical-reads-and-liv
 | --- | --- |
 | [`LogFileNumber`] / [`LogFileNumberError`] | Represent a checked file number and report rejected raw numbers. |
 | [`LogFileId`] / [`LogFileIdBoundsError`] | Combine stream and file identities, map assigned record ranges, and enumerate matching files. |
+| [`LogFileRecordId`] | Identify a record by its assigned file and zero-based index within that file. |
+| [`LogFileRecordIndex`] / [`LogFileRecordIndexError`] | Represent a checked zero-based record index and retain rejected raw values. |
 | [`RECORDS_PER_FILE`] | Assign 100,000 consecutive sequence positions to each ordinary log file. |
 | [`LogFileOffset`] | Distinguish a byte offset within a log file from a length, record count or index-file offset. |
 | [`RecordStartLocation`] | Pair a record ID with its inclusive byte start. |
@@ -24,14 +26,25 @@ record layer. Physical paths belong to [`storage`](crate::storage); the enclosin
 
 ## Usage
 
-Starting with a resolved byte offset and the record's encoded length, derive
-its exclusive end and locate its assigned file:
+Get a record's assigned file and index from its ID. With a resolved byte offset
+and the encoded length, derive its exclusive end.
 
 ```rust
-use transaction_log::streams::{LogFileOffset, RecordLocationRange, RecordStartLocation};
+use transaction_log::streams::{
+    LogFileOffset, LogFileRecordId, LogFileRecordIndex, RecordLocationRange, RecordStartLocation,
+};
 use transaction_log_exports::{RecordId, RecordLength, SequenceNumber, StreamId};
 
 let id = RecordId::new(StreamId::new(42)?, SequenceNumber::new(100_123));
+let index = LogFileRecordIndex::from(id);
+assert_eq!(index, LogFileRecordIndex::from(id.sequence_number()));
+assert_eq!(index.get(), 123);
+
+let file_record_id = LogFileRecordId::from(id);
+assert_eq!(file_record_id.log_file_id().file_number().get(), 1);
+assert_eq!(file_record_id.index(), index);
+assert_eq!(RecordId::from(file_record_id), id);
+
 let start = RecordStartLocation::new(id, LogFileOffset::new(4_096));
 let end = start.to_end(RecordLength::new(2_064)?);
 
@@ -105,6 +118,25 @@ file by dividing the sequence number by [`RECORDS_PER_FILE`].
 | 1 | 100,000 | 199,999 |
 | 2 | 200,000 | 299,999 |
 
+[`LogFileRecordId`] keeps the assigned file and index together in private fields.
+Construct it with `LogFileRecordId::from(record_id)`. `log_file_id()` returns the
+assigned file ID and `index()` returns a [`LogFileRecordIndex`]. Read the raw
+zero-based `u64` from the typed index with `get()`.
+`RecordId::from(file_record_id)` recovers the original stream ID and sequence
+number. Both conversions are infallible and use identity metadata alone. Storage
+and recovery establish whether the record exists on disk.
+
+`LogFileRecordIndex::from(sequence_number)` and
+`LogFileRecordIndex::from(record_id)` compute the index in the naturally assigned
+file. Both conversions are infallible because the sequence determines the index.
+An index describes a position within its file. Use `LogFileRecordId` to keep the
+assigned file ID with the index when both are needed.
+
+[`LogFileRecordIndex::new`] accepts a raw index in `0..RECORDS_PER_FILE`.
+For an index outside that range, [`LogFileRecordIndexError::value`] returns the
+rejected number. The index's numeric ordering describes record order within
+the same file.
+
 `first_record_id()` and `last_record_id()` describe assigned endpoints, including
 for a partial or nonexistent file. `LogFileId::first(stream)` means logical file
 zero. [`LogFileId::iter_to`] includes both endpoints and returns
@@ -121,9 +153,10 @@ alongside `LogFileNumber`; the exports crate's `SequenceNumber` still accepts ev
 
 ```text
 file_number = sequence_number / RECORDS_PER_FILE
+record_index = sequence_number % RECORDS_PER_FILE
 first_sequence = file_number * RECORDS_PER_FILE
 last_sequence = min(first_sequence + RECORDS_PER_FILE - 1, u64::MAX)
-inclusive_count_through_record = sequence_number % RECORDS_PER_FILE + 1
+inclusive_count_through_record = record_index + 1
 ```
 
 A completed file contains the assigned consecutive records in order. Merely
@@ -149,9 +182,9 @@ The wrapper preserves the native size and alignment of `u64`.
 and hashable, with no ordering traits: file order is meaningful only after stream
 agreement. `iter_to` checks that agreement and owns its inclusive bounds.
 
-The crate-private `record_count_through(record_id)` gives the one-based count
-through the record in its naturally assigned file. Accepting no independent file
-ID avoids a possible mismatch.
+The crate-private `record_count_through(record_id)` adds one to the zero-based
+index to count through the record in its assigned file. The record ID supplies
+the file assignment directly.
 
 **Numeric exhaustion.** The last two representable ranges are:
 

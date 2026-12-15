@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use transaction_log_exports::{RecordId, SequenceNumber, StreamId};
 
-use super::{LogFileNumber, RECORDS_PER_FILE};
+use super::{LogFileNumber, LogFileRecordIndex, RECORDS_PER_FILE};
 
 /// Identifies one stream's log file by its zero-based sequence range.
 ///
@@ -80,7 +80,7 @@ impl LogFileId {
     /// made durable.
     #[inline]
     pub(crate) fn record_count_through(record_id: RecordId) -> u64 {
-        record_id.sequence_number().get() % RECORDS_PER_FILE + 1
+        LogFileRecordIndex::from(record_id).get() + 1
     }
 
     /// Returns the first record ID assigned to this file's range.
